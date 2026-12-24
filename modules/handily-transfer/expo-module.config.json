@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["com.bilaldev61.handily.transfer.HandilyTransferModule"]
+  }
+}

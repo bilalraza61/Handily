@@ -1,0 +1,240 @@
+package com.bilaldev61.handily.transfer
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.core.content.IntentCompat
+import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
+
+/** Connects the transfer code to JavaScript. `modules/handily-transfer/index.ts` documents each function. */
+class HandilyTransferModule : Module() {
+  private val context: Context by lazy {
+    appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
+  }
+  private val network by lazy { LocalNetwork(context) }
+  private val storage by lazy { PhoneStorage(context) }
+
+  /** Runs one call at a time, in order. Otherwise a stop could overtake the start it was meant for. */
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private val offerQueue = Dispatchers.IO.limitedParallelism(1)
+
+  @Volatile
+  private var offer: OfferServer? = null
+
+  @Volatile
+  private var incoming: IncomingTransfer? = null
+  private var sharedUris = emptyList<Uri>()
+
+  override fun definition() = ModuleDefinition {
+    Name("HandilyTransfer")
+
+    Events("onReceiverUpdate", "onReceiveProgress", "onFilesShared")
+
+    AsyncFunction("startOffer") Coroutine { uris: List<String> ->
+      withContext(offerQueue) { failing { startOffer(uris.map(Uri::parse)) } }
+    }
+
+    AsyncFunction("stopOffer") Coroutine { ->
+      withContext(offerQueue) { stopOffer() }
+    }
+
+    AsyncFunction("getHosts") { network.addresses() }
+
+    // Functions start in the order they were called. Swapping `incoming` before going to another thread makes
+    // sure that closing one transfer can never hit the one opened right after it.
+    AsyncFunction("openTransfer") Coroutine { hosts: List<String>, port: Int, token: Int ->
+      val previous = incoming
+      val transfer = createTransfer(hosts, port, token)
+      incoming = transfer
+      withContext(Dispatchers.IO) {
+        previous?.close()
+        failing { open(transfer) }
+      }
+    }
+
+    AsyncFunction("receiveFiles") Coroutine { ->
+      withContext(Dispatchers.IO) { failing { receiveFiles() } }
+    }
+
+    AsyncFunction("closeTransfer") Coroutine { ->
+      val transfer = incoming
+      incoming = null
+      withContext(Dispatchers.IO) { transfer?.close() }
+      stopServiceWhenIdle()
+    }
+
+    AsyncFunction("openFile") { uri: String -> openFile(Uri.parse(uri)) }
+
+    AsyncFunction("takeSharedFiles") {
+      collectSharedFiles(appContext.currentActivity?.intent)
+      sharedUris.map { storage.describe(it).toMap() }.also { sharedUris = emptyList() }
+    }
+
+    OnNewIntent { intent ->
+      collectSharedFiles(intent)
+      if (sharedUris.isNotEmpty()) sendEvent("onFilesShared")
+    }
+
+    OnDestroy {
+      thread {
+        stopOffer()
+        incoming?.close()
+      }
+    }
+  }
+
+  private fun startOffer(uris: List<Uri>): Map<String, Any> {
+    stopOffer()
+    val hosts = network.addresses()
+    if (hosts.isEmpty()) throw TransferException(Failure.NO_LOCAL_NETWORK)
+
+    val files = uris.filter(storage::mayRead).map(storage::describe)
+    require(files.isNotEmpty()) { "There are no files to offer" }
+    val token = SecureRandom().nextInt(TOKENS)
+    val listener = Tls.listen()
+    val throttle = ConcurrentHashMap<String, Long>()
+    val server = OfferServer(
+      serverSocket = listener.socket,
+      certificate = listener.certificate,
+      codeKey = CodeKey(token),
+      deviceName = deviceName(),
+      files = files.map { OfferedFile(it.name, it.size) { storage.open(it.uri) } },
+    ) { update ->
+      TransferService.keepAwake(context)
+      val now = SystemClock.elapsedRealtime()
+      val isProgress = update.state == ReceiverState.RECEIVING && update.sentFiles < files.size
+      if (isProgress && now - (throttle[update.id] ?: 0L) < EVENT_INTERVAL_MS) return@OfferServer
+      throttle[update.id] = now
+      sendEvent("onReceiverUpdate", update.toMap())
+    }
+    server.start()
+    offer = server
+    TransferService.start(context, "Ready to send")
+    return mapOf("hosts" to hosts, "port" to listener.socket.localPort, "token" to token)
+  }
+
+  private fun stopOffer() {
+    offer?.close()
+    offer = null
+    stopServiceWhenIdle()
+  }
+
+  private fun createTransfer(hosts: List<String>, port: Int, token: Int): IncomingTransfer {
+    var lastEvent = 0L
+    return IncomingTransfer(
+      connect = { connectToAny(hosts, port) },
+      codeKey = CodeKey(token),
+      deviceName = deviceName(),
+      createSink = storage::createDownload,
+    ) { bytes, files ->
+      TransferService.keepAwake(context)
+      val now = SystemClock.elapsedRealtime()
+      if (now - lastEvent < EVENT_INTERVAL_MS) return@IncomingTransfer
+      lastEvent = now
+      sendEvent("onReceiveProgress", mapOf("receivedBytes" to bytes.toDouble(), "receivedFiles" to files))
+    }
+  }
+
+  private fun open(transfer: IncomingTransfer): Map<String, Any> {
+    transfer.open()
+    return mapOf(
+      "senderName" to transfer.senderName,
+      "files" to transfer.files.map { mapOf("name" to it.name, "size" to it.size?.toDouble()) },
+      "freeBytes" to storage.freeBytes.toDouble(),
+    )
+  }
+
+  private fun connectToAny(hosts: List<String>, port: Int): Connection {
+    var lastError: IOException? = null
+    for (host in hosts) {
+      try {
+        return Tls.connect(network.connect(host, port), host, port)
+      } catch (e: IOException) {
+        lastError = e
+      }
+    }
+    throw lastError ?: IOException("No address to connect to")
+  }
+
+  private fun receiveFiles(): List<Map<String, Any?>> {
+    val transfer = incoming ?: throw TransferException(Failure.STOPPED)
+    TransferService.start(context, "Receiving files")
+    try {
+      return transfer.receive().map { mapOf("name" to it.name, "size" to it.size.toDouble(), "uri" to it.uri) }
+    } finally {
+      if (offer == null) TransferService.stop(context)
+    }
+  }
+
+  private fun stopServiceWhenIdle() {
+    if (offer == null && incoming == null) TransferService.stop(context)
+  }
+
+  private fun openFile(uri: Uri) {
+    try {
+      context.startActivity(storage.viewIntent(uri))
+    } catch (e: ActivityNotFoundException) {
+      throw CodedException("ERR_NO_APP", "No app can open this file", e)
+    } catch (e: FileNotFoundException) {
+      throw CodedException("ERR_FILE_GONE", "The file no longer exists", e)
+    } catch (e: SecurityException) {
+      throw CodedException("ERR_FILE_GONE", "The file can no longer be read", e)
+    }
+  }
+
+  private fun collectSharedFiles(intent: Intent?) {
+    // Reopening the app from recents repeats the original intent, but the right to read its files is gone.
+    if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+    val uris = when (intent.action) {
+      Intent.ACTION_SEND ->
+        listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+      Intent.ACTION_SEND_MULTIPLE ->
+        IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+      else -> return
+    }
+    intent.removeExtra(Intent.EXTRA_STREAM)
+    if (uris.isNotEmpty()) sharedUris = uris.filter(storage::mayRead)
+  }
+
+  private fun deviceName(): String =
+    Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
+
+  private fun <T> failing(action: () -> T): T =
+    try {
+      action()
+    } catch (e: TransferException) {
+      throw CodedException(e.failure.code, e.cause?.message ?: e.failure.code, e)
+    }
+
+  private fun FileInfo.toMap() = mapOf("uri" to uri.toString(), "name" to name, "size" to size?.toDouble())
+
+  private fun ReceiverUpdate.toMap() = mapOf(
+    "id" to id,
+    "name" to name,
+    "state" to state.name.lowercase(),
+    "sentBytes" to sentBytes.toDouble(),
+    "sentFiles" to sentFiles,
+  )
+
+  private companion object {
+    /** 26 bits, which is what the code has room for. See `src/lib/code.ts`. */
+    const val TOKENS = 1 shl 26
+    const val EVENT_INTERVAL_MS = 100L
+  }
+}

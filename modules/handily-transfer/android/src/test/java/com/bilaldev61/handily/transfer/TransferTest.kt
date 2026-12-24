@@ -1,0 +1,345 @@
+package com.bilaldev61.handily.transfer
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.random.Random
+
+/** Runs both sides of a transfer against each other over a real connection, without the TLS layer. */
+class TransferTest {
+  private val certificate = "the sender's certificate".toByteArray()
+  private val updates = LinkedBlockingQueue<ReceiverUpdate>()
+  private val saved = mutableMapOf<String, ByteArray>()
+  private val discarded = mutableListOf<String>()
+  private val open = mutableListOf<Closeable>()
+  private var connection: Socket? = null
+
+  @After
+  fun closeEverything() = open.forEach { it.closeQuietly() }
+
+  @Test
+  fun `delivers files of every size unchanged`() {
+    val contents = listOf(0, 1, Wire.CHUNK_BYTES - 1, Wire.CHUNK_BYTES, Wire.CHUNK_BYTES + 1, 3_000_000)
+      .associate { "$it.bin" to Random(it).nextBytes(it) }
+    val receiver = receiver(offer(contents.map { (name, bytes) -> file(name, bytes) }))
+
+    receiver.open()
+    assertEquals("Pixel 7", receiver.senderName)
+    assertEquals(contents.map { (name, bytes) -> IncomingFile(name, bytes.size.toLong()) }, receiver.files)
+    assertTrue("Nothing may be saved before the person accepts", saved.isEmpty())
+
+    val result = receiver.receive()
+    assertEquals(contents.keys.toList(), result.map { it.name })
+    contents.forEach { (name, bytes) -> assertArrayEquals(name, bytes, saved[name]) }
+
+    val done = awaitUpdate(ReceiverState.DONE)
+    assertEquals("Galaxy A52", done.name)
+    assertEquals(contents.size, done.sentFiles)
+    assertEquals(contents.values.sumOf { it.size.toLong() }, done.sentBytes)
+  }
+
+  @Test
+  fun `several phones can receive the same offer at once`() {
+    val bytes = Random(1).nextBytes(500_000)
+    val port = offer(listOf(file("a.bin", bytes)))
+    val results = LinkedBlockingQueue<ByteArray>()
+    repeat(4) {
+      thread {
+        val sink = MemorySink("a.bin") { _, received -> results += received }
+        IncomingTransfer({ connect(port) }, CodeKey(TOKEN), "Phone $it", { sink }) { _, _ -> }
+          .apply { open(); receive() }
+      }
+    }
+    repeat(4) { assertArrayEquals(bytes, results.poll(10, TimeUnit.SECONDS)) }
+  }
+
+  @Test
+  fun `refuses a wrong code without naming the files`() {
+    val port = offer(listOf(file("secret.pdf", ByteArray(10))))
+    val receiver = receiver(port, token = TOKEN + 1)
+
+    assertFailure(Failure.WRONG_CODE) { receiver.open() }
+    assertTrue(receiver.files.isEmpty())
+    assertNull("The sender must not hear about failed guesses", updates.poll(100, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun `refuses a receiver that was given another certificate, as with someone in between`() {
+    val port = offer(listOf(file("secret.pdf", ByteArray(10))))
+    val receiver = receiver(port, seenCertificate = "someone else's certificate".toByteArray())
+
+    assertFailure(Failure.WRONG_CODE) { receiver.open() }
+  }
+
+  @Test
+  fun `the receiver rejects a sender that cannot prove it knows the code`() {
+    val port = fakeSender { _, output ->
+      val files = JSONArray().put(JSONObject().put("name", "malware.apk").put("size", 1))
+      Wire.writeMessage(output, JSONObject().put("ok", true).put("name", "Pixel 7").put("proof", "00").put("files", files))
+    }
+    val receiver = receiver(port)
+
+    assertFailure(Failure.WRONG_CODE) { receiver.open() }
+    assertTrue(receiver.files.isEmpty())
+  }
+
+  @Test
+  fun `proofs differ per code, role and certificate`() {
+    val key = CodeKey(TOKEN)
+    val proof = key.proof(CodeKey.Role.RECEIVER, certificate)
+
+    assertTrue(CodeKey(TOKEN).verify(proof, CodeKey.Role.RECEIVER, certificate))
+    assertNotEquals(proof, key.proof(CodeKey.Role.SENDER, certificate))
+    assertNotEquals(proof, key.proof(CodeKey.Role.RECEIVER, "other".toByteArray()))
+    assertNotEquals(proof, CodeKey(TOKEN + 1).proof(CodeKey.Role.RECEIVER, certificate))
+    assertFalse(key.verify("", CodeKey.Role.RECEIVER, certificate))
+  }
+
+  @Test
+  fun `continues in the middle of a file after the connection drops`() {
+    val contents = mapOf("first.bin" to Random(1).nextBytes(200_000), "second.bin" to Random(2).nextBytes(2_000_000))
+    val port = offer(contents.map { (name, bytes) -> file(name, bytes) })
+    var dropped = false
+    val receiver = receiver(port) { name, count ->
+      if (name == "second.bin" && count > 1_000_000 && !dropped) {
+        dropped = true
+        connection!!.close()
+      }
+    }
+    receiver.open()
+
+    assertFailure(Failure.CONNECTION_LOST) { receiver.receive() }
+    assertEquals(setOf("first.bin"), saved.keys)
+    val stopped = awaitUpdate(ReceiverState.STOPPED)
+
+    assertEquals(listOf("first.bin", "second.bin"), receiver.receive().map { it.name })
+    contents.forEach { (name, bytes) -> assertArrayEquals(name, bytes, saved[name]) }
+    assertTrue(discarded.isEmpty())
+    val done = awaitUpdate(ReceiverState.DONE)
+    assertEquals("The sender has to recognise the phone that came back", stopped.id, done.id)
+    assertEquals(2_200_000, done.sentBytes)
+  }
+
+  @Test
+  fun `skips files the sender can no longer read and delivers the rest`() {
+    val bytes = Random(3).nextBytes(100_000)
+    val breaksHalfway = object : InputStream() {
+      private var left = 70_000
+      override fun read(): Int = if (left-- > 0) 1 else throw IOException("Storage was removed")
+    }
+    val receiver = receiver(
+      offer(
+        listOf(
+          OfferedFile("deleted.jpg", 5_000) { throw SecurityException("No access") },
+          OfferedFile("broken.jpg", 90_000) { breaksHalfway },
+          file("fine.jpg", bytes),
+        ),
+      ),
+    )
+    receiver.open()
+    val result = receiver.receive()
+
+    assertEquals(listOf(null, null, "saved:fine.jpg"), result.map { it.uri })
+    assertArrayEquals(bytes, saved["fine.jpg"])
+    assertEquals(setOf("deleted.jpg", "broken.jpg"), discarded.toSet())
+    awaitUpdate(ReceiverState.DONE)
+  }
+
+  @Test
+  fun `stopping keeps complete files, removes the unfinished one and tells the sender`() {
+    val port = offer(listOf(file("first.bin", ByteArray(1_000)), file("second.bin", ByteArray(20_000_000))))
+    lateinit var receiver: IncomingTransfer
+    receiver = receiver(port) { name, _ -> if (name == "second.bin") thread { receiver.close() }.join(50) }
+    receiver.open()
+
+    assertFailure(Failure.STOPPED) { receiver.receive() }
+    receiver.close()
+    assertEquals(setOf("first.bin"), saved.keys)
+    assertEquals(listOf("second.bin"), discarded)
+    awaitUpdate(ReceiverState.STOPPED)
+  }
+
+  @Test
+  fun `starts a file over after the storage was full, because its last chunk may be incomplete`() {
+    val bytes = Random(4).nextBytes(500_000)
+    var storageIsFull = true
+    val receiver = receiver(offer(listOf(file("big.bin", bytes)))) { _, count ->
+      if (storageIsFull && count > 200_000) throw IOException("ENOSPC")
+    }
+    receiver.open()
+    assertFailure(Failure.CANNOT_SAVE) { receiver.receive() }
+    assertEquals(listOf("big.bin"), discarded)
+
+    storageIsFull = false
+    receiver.receive()
+    assertArrayEquals(bytes, saved["big.bin"])
+  }
+
+  @Test
+  fun `drops connections that stay silent`() {
+    val port = offer(listOf(file("a.bin", ByteArray(1))), stallTimeoutMs = 200)
+    connect(port).socket.use {
+      it.soTimeout = 5_000
+      assertEquals("The sender should have closed the connection", -1, it.getInputStream().read())
+    }
+  }
+
+  @Test
+  fun `drops a receiver that stops reading`() {
+    val endless = object : InputStream() {
+      override fun read() = 0
+      override fun read(bytes: ByteArray, offset: Int, length: Int) = length
+    }
+    val port = offer(listOf(OfferedFile("endless", null) { endless }), stallTimeoutMs = 400)
+    val socket = connect(port).socket
+    Wire.writeMessage(DataOutputStream(socket.getOutputStream()), hello())
+
+    awaitUpdate(ReceiverState.STOPPED)
+  }
+
+  @Test
+  fun `refuses oversized and malformed greetings`() {
+    val port = offer(listOf(file("a.bin", ByteArray(1))))
+    val oversized = byteArrayOf(0x7F, -1, -1, -1)
+    val malformed = byteArrayOf(0, 0, 0, 3) + "{{{".toByteArray()
+    for (greeting in listOf(oversized, malformed)) {
+      connect(port).socket.use {
+        it.soTimeout = 5_000
+        it.getOutputStream().write(greeting)
+        assertEquals(-1, it.getInputStream().read())
+      }
+    }
+  }
+
+  @Test
+  fun `tells receivers of another version apart from wrong codes`() {
+    val port = offer(listOf(file("a.bin", ByteArray(1))))
+    connect(port).socket.use {
+      Wire.writeMessage(DataOutputStream(it.getOutputStream()), hello().put("v", 2))
+      val answer = Wire.readMessage(DataInputStream(it.getInputStream()), Wire.MAX_WELCOME_BYTES)
+      assertEquals(Failure.DIFFERENT_VERSION.code, answer.getString("error"))
+    }
+  }
+
+  @Test
+  fun `file names cannot leave the download folder`() {
+    assertEquals("passwd", safeFileName("../../etc/passwd"))
+    assertEquals("evil.dll", safeFileName("C:\\Windows\\evil.dll"))
+    assertEquals("nomedia", safeFileName(".nomedia"))
+    assertEquals("file", safeFileName(""))
+    assertEquals("file", safeFileName("../.."))
+    assertEquals("ab.txt", safeFileName("a\u0000b\n.txt"))
+    assertEquals("gpj.exe", safeFileName("\u202Egpj.exe"))
+    assertEquals("what is this.txt", safeFileName("what is this?.txt"))
+    assertEquals("تصویر.jpg", safeFileName("تصویر.jpg"))
+
+    val long = safeFileName("x".repeat(400) + ".jpeg")
+    assertEquals(120, long.length)
+    assertTrue(long.endsWith("x.jpeg"))
+  }
+
+  private fun file(name: String, bytes: ByteArray) =
+    OfferedFile(name, bytes.size.toLong()) { ByteArrayInputStream(bytes) }
+
+  private fun offer(files: List<OfferedFile>, stallTimeoutMs: Long = 20_000): Int {
+    val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+    open += OfferServer(
+      socket, certificate, CodeKey(TOKEN), "Pixel 7", files, stallTimeoutMs, wrongCodeDelayMs = 10, onUpdate = updates::add,
+    ).apply { start() }
+    return socket.localPort
+  }
+
+  private fun receiver(
+    port: Int,
+    token: Int = TOKEN,
+    seenCertificate: ByteArray = certificate,
+    onWrite: (name: String, bytes: Int) -> Unit = { _, _ -> },
+  ) = IncomingTransfer(
+    connect = { connect(port, seenCertificate) },
+    codeKey = CodeKey(token),
+    deviceName = "Galaxy A52",
+    createSink = { name -> MemorySink(name, onWrite) { finished, bytes -> saved[finished] = bytes } },
+  ) { _, _ -> }.also { open += it }
+
+  private fun connect(port: Int, seenCertificate: ByteArray = certificate): Connection {
+    val socket = Socket(InetAddress.getLoopbackAddress(), port)
+    connection = socket
+    open += socket
+    return Connection(socket, seenCertificate)
+  }
+
+  private fun hello() = JSONObject()
+    .put("v", Wire.VERSION)
+    .put("id", "test")
+    .put("proof", CodeKey(TOKEN).proof(CodeKey.Role.RECEIVER, certificate))
+    .put("want", Wire.WANT_FILES)
+
+  private fun fakeSender(answer: (DataInputStream, DataOutputStream) -> Unit): Int {
+    val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+    open += server
+    thread {
+      val socket = server.accept()
+      val input = DataInputStream(socket.getInputStream())
+      Wire.readMessage(input, Wire.MAX_HELLO_BYTES)
+      answer(input, DataOutputStream(socket.getOutputStream()))
+    }
+    return server.localPort
+  }
+
+  private fun awaitUpdate(state: ReceiverState): ReceiverUpdate {
+    while (true) {
+      val update = updates.poll(10, TimeUnit.SECONDS) ?: throw AssertionError("The sender never reported $state")
+      if (update.state == state) return update
+    }
+  }
+
+  private fun assertFailure(expected: Failure, action: () -> Unit) =
+    assertEquals(expected, assertThrows(TransferException::class.java) { action() }.failure)
+
+  private inner class MemorySink(
+    private val name: String,
+    private val onWrite: (name: String, bytes: Int) -> Unit = { _, _ -> },
+    private val onFinish: (name: String, bytes: ByteArray) -> Unit,
+  ) : FileSink {
+    private val bytes = ByteArrayOutputStream()
+
+    override fun write(bytes: ByteArray, count: Int) {
+      this.bytes.write(bytes, 0, count)
+      onWrite(name, this.bytes.size())
+    }
+
+    override fun finish(): String {
+      onFinish(name, bytes.toByteArray())
+      return "saved:$name"
+    }
+
+    override fun discard() {
+      discarded += name
+    }
+  }
+
+  private companion object {
+    const val TOKEN = 12_345_678
+  }
+}

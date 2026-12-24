@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.bilaldev61.handily.transfer'
+version = '1.0.0'
+
+android {
+  namespace "com.bilaldev61.handily.transfer"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  testImplementation 'junit:junit:4.13.2'
+  // The org.json classes that ship with Android are empty stubs in unit tests.
+  testImplementation 'org.json:json:20250517'
+}

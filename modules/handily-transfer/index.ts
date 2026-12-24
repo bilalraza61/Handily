@@ -1,0 +1,68 @@
+import { NativeModule, requireNativeModule } from 'expo';
+
+/** A file on this phone. `size` is null when the app that provides it does not know. */
+export type LocalFile = { uri: string; name: string; size: number | null };
+
+export type IncomingFile = { name: string; size: number | null };
+
+/** `uri` is null when the sender could not read the file. */
+export type ReceivedFile = { name: string; size: number; uri: string | null };
+
+/** Everything another phone needs to connect. `src/lib/code.ts` turns it into the code people see. */
+export type Address = { hosts: string[]; port: number; token: number };
+
+export type Receiver = {
+  /** Stays the same when this phone reconnects. */
+  id: string;
+  name: string;
+  /** `looking` has seen the list of files, and `stopped` lost the connection or gave up. */
+  state: 'looking' | 'receiving' | 'done' | 'stopped';
+  sentBytes: number;
+  sentFiles: number;
+};
+
+export type ReceiveProgress = { receivedBytes: number; receivedFiles: number };
+
+export type IncomingTransfer = { senderName: string; files: IncomingFile[]; freeBytes: number };
+
+/** The `code` of errors that these functions reject with. */
+export type TransferErrorCode =
+  | 'ERR_NO_LOCAL_NETWORK'
+  | 'ERR_UNREACHABLE'
+  | 'ERR_WRONG_CODE'
+  | 'ERR_DIFFERENT_VERSION'
+  | 'ERR_CONNECTION_LOST'
+  | 'ERR_CANNOT_SAVE'
+  | 'ERR_STOPPED'
+  | 'ERR_FILE_GONE'
+  | 'ERR_NO_APP';
+
+type Events = {
+  onReceiverUpdate(receiver: Receiver): void;
+  onReceiveProgress(progress: ReceiveProgress): void;
+  /** Another app shared files while this one was already running. Fetch them with `takeSharedFiles`. */
+  onFilesShared(): void;
+};
+
+declare class HandilyTransfer extends NativeModule<Events> {
+  /** Offers files to phones on the same network until `stopOffer`. Replaces an offer that is still open. */
+  startOffer(uris: string[]): Promise<Address>;
+  stopOffer(): Promise<void>;
+  /** This phone's current local addresses. They change when it joins another network or opens a hotspot. */
+  getHosts(): Promise<string[]>;
+
+  /** Connects to a sender and reports what it offers. Nothing is downloaded yet. */
+  openTransfer(hosts: string[], port: number, token: number): Promise<IncomingTransfer>;
+  /** Saves the files to Downloads/Handily. Call it again after a lost connection to continue. */
+  receiveFiles(): Promise<ReceivedFile[]>;
+  /** Stops receiving. Files that are already complete stay. */
+  closeTransfer(): Promise<void>;
+
+  /** Shows a received file in whichever app handles its type. */
+  openFile(uri: string): Promise<void>;
+
+  /** The files another app sent here through the share sheet. Each file is returned once. */
+  takeSharedFiles(): Promise<LocalFile[]>;
+}
+
+export default requireNativeModule<HandilyTransfer>('HandilyTransfer');
