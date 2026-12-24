@@ -1,0 +1,182 @@
+import { useKeepAwake } from 'expo-keep-awake';
+import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { AppText } from '@/components/AppText';
+import { Button } from '@/components/Button';
+import { ProblemView } from '@/components/ProblemView';
+import { TopBar } from '@/components/TopBar';
+import { TransferView } from '@/components/TransferView';
+import { encodeAddress, groupCode, toLink } from '@/lib/code';
+import { describeProblem } from '@/lib/errors';
+import { formatFiles, totalBytes, transferProgress } from '@/lib/format';
+import { useOutbox } from '@/lib/outbox';
+import { useOffer } from '@/lib/useOffer';
+import { useStopConfirmation } from '@/lib/useStopConfirmation';
+import { filled, GUTTER, usePalette } from '@/theme';
+import type { Address, LocalFile, Receiver } from '@modules/handily-transfer';
+
+/** Shows the code, and turns into the progress of the transfer once another phone starts to receive. */
+export default function Offer() {
+  useKeepAwake();
+  const router = useRouter();
+  const palette = usePalette();
+  const outbox = useOutbox();
+  // Files shared from another app in the meantime belong to the next offer, not to this one.
+  const [files] = useState(outbox.files);
+  const { offer, receivers, retry } = useOffer(files);
+  const [seenIds, setSeenIds] = useState<string[]>([]);
+
+  const active = receivers.filter(({ state }) => state === 'receiving');
+  const finished = receivers.filter(({ id, state }) => state === 'done' && !seenIds.includes(id));
+
+  useStopConfirmation(active.length > 0, {
+    title: 'Stop sending?',
+    message: `${names(active)} won’t get the rest of the files.`,
+    stop: 'Stop sending',
+  });
+
+  if (offer.status === 'failed') {
+    return <ProblemView palette={palette} problem={describeProblem(offer.error)} onRetry={retry} />;
+  }
+
+  if (active.length > 0) {
+    const progress = average(active.map((receiver) => progressOf(receiver, files)));
+    return (
+      <TransferView
+        level={1 - progress}
+        percent={progress}
+        isMoving
+        title={`Sending to ${names(active)}`}
+        files={files}
+        bytes={active.length === 1 ? active[0].sentBytes : null}
+        completeFiles={active.length === 1 ? active[0].sentFiles : null}
+        actions={(colors) => <Button label="Stop" kind="quiet" palette={colors} onPress={() => router.back()} />}
+      />
+    );
+  }
+
+  if (finished.length > 0) {
+    return (
+      <TransferView
+        level={0}
+        percent={1}
+        title={`Sent to ${names(finished)}`}
+        files={files}
+        bytes={totalBytes(files)}
+        completeFiles={files.length}
+        actions={(colors) => (
+          <>
+            <Button
+              label="Done"
+              palette={colors}
+              onPress={() => {
+                outbox.replace([]);
+                router.dismissTo('/');
+              }}
+            />
+            <Button
+              label="Send to another phone"
+              kind="quiet"
+              palette={colors}
+              onPress={() => setSeenIds(receivers.map(({ id }) => id))}
+            />
+          </>
+        )}
+      />
+    );
+  }
+
+  return (
+    <Code
+      address={offer.status === 'ready' ? offer.address : null}
+      files={files}
+      looking={receivers.find(({ state }) => state === 'looking')}
+      stopped={receivers.find(({ state }) => state === 'stopped')}
+    />
+  );
+}
+
+type CodeProps = { address: Address | null; files: LocalFile[]; looking?: Receiver; stopped?: Receiver };
+
+function Code({ address, files, looking, stopped }: CodeProps) {
+  const { bottom } = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const size = Math.min(width - 2 * GUTTER - 2 * QUIET_ZONE, height * 0.4);
+
+  return (
+    <View style={[styles.screen, { backgroundColor: filled.background }]}>
+      <StatusBar style="dark" />
+      <TopBar palette={filled} />
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottom + 24 }]}>
+        <AppText variant="title" color={filled.text} accessibilityRole="header">
+          Scan this with the other phone
+        </AppText>
+        <AppText color={filled.muted} style={styles.hint}>
+          Open Handily there and tap Receive. Both phones need to be on the same Wi-Fi.
+        </AppText>
+        <View style={[styles.tile, { minHeight: size + 2 * QUIET_ZONE }]}>
+          {address !== null && (
+            <View accessible accessibilityRole="image" accessibilityLabel="QR code for the other phone">
+              <QRCode value={toLink(address)} size={size} color={filled.text} backgroundColor="#FFFFFF" />
+            </View>
+          )}
+        </View>
+        {address !== null && (
+          <>
+            <AppText color={filled.muted}>No camera? Type this code:</AppText>
+            <AppText
+              variant="code"
+              color={filled.text}
+              selectable
+              // Screen readers spell out single characters but try to pronounce groups of them.
+              accessibilityLabel={encodeAddress(address).split('').join(' ')}>
+              {groupCode(encodeAddress(address))}
+            </AppText>
+          </>
+        )}
+        <AppText variant="strong" color={filled.text} accessibilityLiveRegion="polite" style={styles.status}>
+          {looking
+            ? `${looking.name} is looking at your files`
+            : stopped
+              ? `${stopped.name} disconnected. It can carry on by trying again.`
+              : formatFiles(files)}
+        </AppText>
+      </ScrollView>
+    </View>
+  );
+}
+
+function progressOf(receiver: Receiver, files: LocalFile[]): number {
+  return transferProgress(files, receiver.sentBytes, receiver.sentFiles);
+}
+
+function average(values: number[]): number {
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function names(receivers: Receiver[]): string {
+  return receivers.length === 1 ? receivers[0].name : `${receivers.length} phones`;
+}
+
+/** Scanners need this much white around a QR code. */
+const QUIET_ZONE = 24;
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { paddingHorizontal: GUTTER, paddingTop: 8 },
+  hint: { marginTop: 8 },
+  tile: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: QUIET_ZONE,
+    marginVertical: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  status: { marginTop: 20 },
+});

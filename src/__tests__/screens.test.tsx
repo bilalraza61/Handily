@@ -1,0 +1,244 @@
+import type { Address, IncomingTransfer, Receiver } from '@modules/handily-transfer';
+import { getDocumentAsync } from 'expo-document-picker';
+import { act, configure, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { Alert } from 'react-native';
+
+import { encodeAddress, toLink } from '@/lib/code';
+import { clearHistory, loadHistory } from '@/lib/history';
+
+// These run the real screens and routes. Only what needs a phone is replaced.
+
+const mockNative = {
+  listeners: new Map<string, Set<(event: unknown) => void>>(),
+  addListener(name: string, listener: (event: unknown) => void) {
+    const listeners = this.listeners.get(name) ?? new Set();
+    this.listeners.set(name, listeners.add(listener));
+    return { remove: () => listeners.delete(listener) };
+  },
+  startOffer: jest.fn(),
+  stopOffer: jest.fn(),
+  getHosts: jest.fn(),
+  openTransfer: jest.fn(),
+  receiveFiles: jest.fn(),
+  closeTransfer: jest.fn(),
+  openFile: jest.fn(),
+  takeSharedFiles: jest.fn(),
+};
+let mockScan: ((event: { data: string }) => void) | undefined;
+
+jest.mock('@modules/handily-transfer', () => ({
+  __esModule: true,
+  get default() {
+    return mockNative;
+  },
+}));
+jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
+jest.mock('expo-keep-awake', () => ({ useKeepAwake: jest.fn() }));
+jest.mock('expo-haptics', () => ({ notificationAsync: jest.fn(), NotificationFeedbackType: { Success: 'success' } }));
+jest.mock('expo-camera', () => ({
+  useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
+  CameraView: ({ onBarcodeScanned }: { onBarcodeScanned?: typeof mockScan }) => {
+    mockScan = onBarcodeScanned;
+    return null;
+  },
+}));
+
+// The default of one second is short for a computer that is busy with something else.
+configure({ asyncUtilTimeout: 5000 });
+
+const address: Address = { hosts: ['192.168.1.23', '10.0.0.8'], port: 47600, token: 1234 };
+const code = encodeAddress(address);
+const photos = [
+  { uri: 'content://photos/1', name: 'beach.jpg', size: 1_000_000 },
+  { uri: 'content://photos/2', name: 'film.mp4', size: 3_000_000 },
+];
+const transfer: IncomingTransfer = {
+  senderName: 'Pixel 7',
+  files: photos.map(({ name, size }) => ({ name, size })),
+  freeBytes: 10_000_000,
+};
+
+const failure = (name: string) => Object.assign(new Error(name), { code: name });
+const open = (initialUrl: string) => renderRouter('./src/app', { initialUrl });
+const press = (label: string) => fireEvent.press(screen.getByRole('button', { name: label }));
+const emit = (name: string, event?: unknown) =>
+  act(() => mockNative.listeners.get(name)?.forEach((listener) => listener(event)));
+const receiver = (changes: Partial<Receiver>): Receiver => ({
+  id: 'a',
+  name: 'Galaxy A52',
+  state: 'receiving',
+  sentBytes: 0,
+  sentFiles: 0,
+  ...changes,
+});
+
+beforeEach(async () => {
+  // Not jest.resetAllMocks: React Native depends on mocks of its own.
+  Object.values(mockNative).forEach((value) => jest.isMockFunction(value) && value.mockReset());
+  mockNative.listeners.clear();
+  mockNative.startOffer.mockResolvedValue(address);
+  mockNative.getHosts.mockResolvedValue(address.hosts);
+  mockNative.openTransfer.mockResolvedValue(transfer);
+  mockNative.takeSharedFiles.mockResolvedValue([]);
+  await clearHistory();
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+describe('sending', () => {
+  const pickPhotos = async () => {
+    jest.mocked(getDocumentAsync).mockResolvedValue({
+      canceled: false,
+      assets: photos.map((photo) => ({ ...photo, lastModified: 0 })),
+    });
+    await open('/');
+    await press('Send');
+    await press('Photos and videos');
+    await screen.findByText('2 files, 4 MB');
+  };
+  const offerPhotos = async () => {
+    await pickPhotos();
+    await press('Show code');
+    await screen.findByLabelText('QR code for the other phone');
+  };
+
+  it('goes from picking files to a code, the progress and the history', async () => {
+    await offerPhotos();
+    expect(mockNative.startOffer).toHaveBeenCalledWith(photos.map(({ uri }) => uri));
+    expect(screen.getByLabelText(code.split('').join(' '))).toBeOnTheScreen();
+
+    await emit('onReceiverUpdate', receiver({ state: 'looking' }));
+    expect(screen.getByText('Galaxy A52 is looking at your files')).toBeOnTheScreen();
+
+    await emit('onReceiverUpdate', receiver({ sentBytes: 2_000_000, sentFiles: 1 }));
+    expect(screen.getByRole('progressbar', { name: 'Sending to Galaxy A52' })).toHaveAccessibilityValue({ now: 50 });
+    expect(screen.getByText('1 of 2 files')).toBeOnTheScreen();
+
+    await emit('onReceiverUpdate', receiver({ state: 'done', sentBytes: 4_000_000, sentFiles: 2 }));
+    expect(screen.getByRole('progressbar', { name: 'Sent to Galaxy A52' })).toHaveAccessibilityValue({ now: 100 });
+    expect(await loadHistory()).toMatchObject([{ direction: 'sent', peer: 'Galaxy A52' }]);
+
+    await press('Send to another phone');
+    expect(screen.getByLabelText('QR code for the other phone')).toBeOnTheScreen();
+    expect(mockNative.stopOffer).not.toHaveBeenCalled();
+  });
+
+  it('shows the code again when the other phone disconnects', async () => {
+    await offerPhotos();
+    await emit('onReceiverUpdate', receiver({ sentBytes: 1 }));
+    await emit('onReceiverUpdate', receiver({ state: 'stopped', sentBytes: 1 }));
+    expect(screen.getByText('Galaxy A52 disconnected. It can carry on by trying again.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('QR code for the other phone')).toBeOnTheScreen();
+  });
+
+  it('asks before leaving in the middle of a transfer, and takes the offer down afterwards', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation();
+    await offerPhotos();
+    await emit('onReceiverUpdate', receiver({ sentBytes: 1 }));
+    await press('Stop');
+    expect(alert).toHaveBeenCalledWith('Stop sending?', expect.any(String), expect.any(Array));
+    expect(mockNative.stopOffer).not.toHaveBeenCalled();
+
+    const [, stop] = alert.mock.calls[0][2]!;
+    await act(() => stop.onPress!());
+    await waitFor(() => expect(mockNative.stopOffer).toHaveBeenCalled());
+    expect(screen.getByText('2 files, 4 MB')).toBeOnTheScreen();
+  });
+
+  it('starts by itself once the phone gets on a network', async () => {
+    mockNative.startOffer.mockRejectedValueOnce(failure('ERR_NO_LOCAL_NETWORK'));
+    mockNative.getHosts.mockResolvedValue([]);
+    await pickPhotos();
+    await press('Show code');
+    expect(await screen.findByText('Not connected to Wi-Fi')).toBeOnTheScreen();
+
+    mockNative.getHosts.mockResolvedValue(address.hosts);
+    // renderRouter has already replaced the timers with fake ones.
+    await act(() => jest.advanceTimersByTimeAsync(3000));
+    expect(screen.getByLabelText('QR code for the other phone')).toBeOnTheScreen();
+  });
+
+  it('opens with files that were shared from another app', async () => {
+    mockNative.takeSharedFiles.mockResolvedValueOnce(photos);
+    const router = await open('/');
+    expect(await screen.findByText('beach.jpg')).toBeOnTheScreen();
+    expect(router.getPathname()).toBe('/send');
+  });
+});
+
+describe('receiving', () => {
+  it('shows what is on offer, saves it and opens the result', async () => {
+    let finish = (_: unknown) => {};
+    mockNative.receiveFiles.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await open(`/receive/${code}?also=10.0.0.8`);
+
+    expect(await screen.findByText('Pixel 7 wants to send you 2 files, 4 MB')).toBeOnTheScreen();
+    expect(mockNative.openTransfer).toHaveBeenCalledWith(address.hosts, address.port, address.token);
+    expect(mockNative.receiveFiles).not.toHaveBeenCalled();
+
+    await press('Save 2 files');
+    await emit('onReceiveProgress', { receivedBytes: 1_000_000, receivedFiles: 1 });
+    expect(screen.getByRole('progressbar', { name: 'From Pixel 7' })).toHaveAccessibilityValue({ now: 25 });
+
+    await act(() =>
+      finish([
+        { name: 'beach.jpg', size: 1_000_000, uri: 'content://downloads/1' },
+        { name: 'film.mp4', size: 0, uri: null },
+      ]),
+    );
+    expect(screen.getByText('Saved 1 of 2 files')).toBeOnTheScreen();
+    expect(screen.getByText('The other phone couldn’t read this file')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('beach.jpg'));
+    expect(mockNative.openFile).toHaveBeenCalledWith('content://downloads/1');
+    expect(await loadHistory()).toMatchObject([{ direction: 'received', peer: 'Pixel 7' }]);
+  });
+
+  it('carries on after a lost connection instead of starting over', async () => {
+    mockNative.receiveFiles.mockRejectedValueOnce(failure('ERR_CONNECTION_LOST')).mockResolvedValueOnce([]);
+    await open(`/receive/${code}`);
+    await screen.findByText(/wants to send you/);
+    await press('Save 2 files');
+    expect(await screen.findByText('The connection was lost')).toBeOnTheScreen();
+
+    await press('Try again');
+    await waitFor(() => expect(mockNative.receiveFiles).toHaveBeenCalledTimes(2));
+    expect(mockNative.openTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('can try to connect again', async () => {
+    mockNative.openTransfer.mockRejectedValueOnce(failure('ERR_UNREACHABLE'));
+    await open(`/receive/${code}`);
+    expect(await screen.findByText('Can’t reach the other phone')).toBeOnTheScreen();
+    await press('Try again');
+    expect(await screen.findByText(/wants to send you/)).toBeOnTheScreen();
+  });
+
+  it('does not start a download that would not fit', async () => {
+    mockNative.openTransfer.mockResolvedValue({ ...transfer, freeBytes: 1_500_000 });
+    await open(`/receive/${code}`);
+    expect(await screen.findByText(/only 1.5 MB left. Free up 2.5 MB/)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Save 2 files' })).toBeNull();
+  });
+
+  it('reads QR codes from Handily and explains others', async () => {
+    const router = await open('/receive');
+    await act(() => mockScan!({ data: 'https://example.com' }));
+    expect(screen.getByText(/isn’t from Handily/)).toBeOnTheScreen();
+    expect(router.getPathname()).toBe('/receive');
+
+    await act(() => mockScan!({ data: toLink(address) }));
+    await waitFor(() => expect(router.getPathname()).toBe(`/receive/${code}`));
+    expect(mockNative.openTransfer).toHaveBeenCalledWith(address.hosts, address.port, address.token);
+  });
+
+  it('accepts a typed code and points out typos', async () => {
+    const router = await open('/receive/type');
+    const wrong = code.slice(0, 11) + (code.endsWith('Z') ? 'Y' : 'Z');
+    await fireEvent.changeText(screen.getByLabelText('Code'), wrong);
+    expect(screen.getByText(/typo in this code/)).toBeOnTheScreen();
+    expect(router.getPathname()).toBe('/receive/type');
+
+    await fireEvent.changeText(screen.getByLabelText('Code'), code.toLowerCase());
+    await waitFor(() => expect(router.getPathname()).toBe(`/receive/${code}`));
+  });
+});
