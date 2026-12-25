@@ -1,0 +1,10 @@
+<resources>
+  <!--
+    For the screen between the app and Android's file picker. Nobody ever sees it, but it must not be transparent: if
+    the app was closed behind the picker, Android 15 and newer would start this screen and the one below it at once,
+    lose track of which of them is in front and stay black.
+  -->
+  <style name="HandilyPickFiles" parent="android:Theme.Material.Light.NoActionBar">
+    <item name="android:windowDisablePreview">true</item>
+  </style>
+</resources>

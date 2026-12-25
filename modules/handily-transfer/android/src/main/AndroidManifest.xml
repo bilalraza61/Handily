@@ -16,6 +16,10 @@
     android:maxSdkVersion="28" />
 
   <application>
+    <activity
+      android:name=".PickFilesActivity"
+      android:exported="false"
+      android:theme="@style/HandilyPickFiles" />
     <service
       android:name=".TransferService"
       android:exported="false"

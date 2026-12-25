@@ -84,13 +84,15 @@ class HandilyTransferModule : Module() {
 
     AsyncFunction("openFile") { uri: String -> openFile(Uri.parse(uri)) }
 
-    AsyncFunction("takeSharedFiles") {
-      collectSharedFiles(appContext.currentActivity?.intent)
-      if (sharedNothing) {
-        sharedNothing = false
-        throw CodedException("ERR_NOTHING_TO_SEND", "Only files can be sent", null)
-      }
-      sharedUris.map { storage.describe(it).toMap() }.also { sharedUris = emptyList() }
+    AsyncFunction("pickFiles") Coroutine { types: List<String>, chosen: List<String> ->
+      val uris = PickFilesActivity.pick(appContext.throwingActivity, types, chosen)
+      withContext(Dispatchers.IO) { uris.map { storage.describe(it).toMap() } }
+    }
+
+    AsyncFunction("takeSharedFiles") Coroutine { ->
+      // New ones arrive on the main thread too.
+      val uris = withContext(Dispatchers.Main) { PickFilesActivity.takeUnclaimed().ifEmpty { takeSharedUris() } }
+      withContext(Dispatchers.IO) { uris.map { storage.describe(it).toMap() } }
     }
 
     OnNewIntent { intent ->
@@ -206,6 +208,15 @@ class HandilyTransferModule : Module() {
     } catch (e: SecurityException) {
       throw CodedException("ERR_FILE_GONE", "The file can no longer be read", e)
     }
+  }
+
+  private fun takeSharedUris(): List<Uri> {
+    collectSharedFiles(appContext.currentActivity?.intent)
+    if (sharedNothing) {
+      sharedNothing = false
+      throw CodedException("ERR_NOTHING_TO_SEND", "Only files can be sent", null)
+    }
+    return sharedUris.also { sharedUris = emptyList() }
   }
 
   private fun collectSharedFiles(intent: Intent?) {

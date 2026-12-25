@@ -63,6 +63,15 @@ declare class HandilyTransfer extends NativeModule<Events> {
   openFile(uri: string): Promise<void>;
 
   /**
+   * Opens Android's file picker. Returns nothing if the person cancels. The files stay where they are, so even a film
+   * of several gigabytes is ready right away.
+   *
+   * `chosen` are the files from earlier. Should Android close the app while the picker is open, `takeSharedFiles`
+   * returns them together with the new ones.
+   */
+  pickFiles(mimeTypes: string[], chosen: string[]): Promise<LocalFile[]>;
+
+  /**
    * The files another app sent here through the share sheet. Each file is returned once. Rejects with
    * `ERR_NOTHING_TO_SEND` when it was something else, such as a link.
    */

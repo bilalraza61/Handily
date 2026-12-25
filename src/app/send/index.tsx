@@ -1,4 +1,4 @@
-import * as DocumentPicker from 'expo-document-picker';
+import HandilyTransfer from '@modules/handily-transfer';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Alert, FlatList, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -23,11 +23,10 @@ export default function ChooseFiles() {
   const { width } = useWindowDimensions();
   const { files, add, remove } = useOutbox();
 
-  const pick = async (type: string | string[]) => {
+  const pick = async (types: string[]) => {
+    const chosen = files.map(({ uri }) => uri);
     try {
-      // Without a copy, even a film of several gigabytes is ready right away.
-      const result = await DocumentPicker.getDocumentAsync({ type, multiple: true, copyToCacheDirectory: false });
-      if (!result.canceled) add(result.assets.map(({ uri, name, size }) => ({ uri, name, size: size ?? null })));
+      add(await HandilyTransfer.pickFiles(types, chosen));
     } catch {
       Alert.alert('Can’t open the file picker', 'Share the files to Handily from your gallery or file manager instead.');
     }
@@ -36,7 +35,7 @@ export default function ChooseFiles() {
   const sources = (
     <>
       <AddRow label="Photos and videos" palette={palette} onPress={() => pick(PHOTOS_AND_VIDEOS)} />
-      <AddRow label="Other files" palette={palette} onPress={() => pick('*/*')} />
+      <AddRow label="Other files" palette={palette} onPress={() => pick(['*/*'])} />
     </>
   );
 

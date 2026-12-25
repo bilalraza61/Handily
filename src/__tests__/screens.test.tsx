@@ -1,5 +1,4 @@
 import type { Address, IncomingTransfer, Receiver } from '@modules/handily-transfer';
-import { getDocumentAsync } from 'expo-document-picker';
 import { act, configure, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { Alert, Linking, PermissionsAndroid, Platform } from 'react-native';
 
@@ -22,6 +21,7 @@ const mockNative = {
   receiveFiles: jest.fn(),
   closeTransfer: jest.fn(),
   openFile: jest.fn(),
+  pickFiles: jest.fn(),
   takeSharedFiles: jest.fn(),
 };
 let mockScan: ((event: { data: string }) => void) | undefined;
@@ -32,7 +32,6 @@ jest.mock('@modules/handily-transfer', () => ({
     return mockNative;
   },
 }));
-jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('expo-keep-awake', () => ({ useKeepAwake: jest.fn() }));
 jest.mock('expo-haptics', () => ({ notificationAsync: jest.fn(), NotificationFeedbackType: { Success: 'success' } }));
 jest.mock('expo-camera', () => ({
@@ -87,10 +86,7 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('sending', () => {
   const pickPhotos = async () => {
-    jest.mocked(getDocumentAsync).mockResolvedValue({
-      canceled: false,
-      assets: photos.map((photo) => ({ ...photo, lastModified: 0 })),
-    });
+    mockNative.pickFiles.mockResolvedValue(photos);
     await open('/');
     await press('Send');
     await press('Photos and videos');
@@ -129,6 +125,16 @@ describe('sending', () => {
     await emit('onReceiverUpdate', receiver({ state: 'stopped', sentBytes: 1 }));
     expect(screen.getByText('Galaxy A52 disconnected. It can carry on by trying again.')).toBeOnTheScreen();
     expect(screen.getByLabelText('QR code for the other phone')).toBeOnTheScreen();
+  });
+
+  it('adds files to the ones that were chosen before', async () => {
+    await pickPhotos();
+    mockNative.pickFiles.mockResolvedValueOnce([{ uri: 'content://notes/1', name: 'notes.txt', size: 500 }]);
+    await press('Other files');
+    expect(await screen.findByText('notes.txt')).toBeOnTheScreen();
+    expect(screen.getByText('beach.jpg')).toBeOnTheScreen();
+    // If Android closes the app behind the picker, this is how the earlier files come back.
+    expect(mockNative.pickFiles).toHaveBeenLastCalledWith(['*/*'], photos.map(({ uri }) => uri));
   });
 
   it('starts fresh for another phone, but still shows one that comes back', async () => {

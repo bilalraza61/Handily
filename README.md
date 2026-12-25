@@ -70,6 +70,7 @@ The sending phone opens a port and shows a code that holds its local address, th
 ## Good to know when you change things
 
 - **Old versions of Android:** 7.0 is the oldest one that React Native supports. Up to Android 9, the phone asks for access to storage the first time someone saves files. Later versions don't need it.
+- **Phones with little memory:** Android closes the app soon after someone leaves it, sometimes even while its file picker is open. `HandilyTransferPackage.kt` and `PickFilesActivity.kt` make sure that shared files, links and picked files still arrive. To try it, press Home, run `adb shell am kill com.bilaldev61.handily` and share a photo to Handily.
 - **Target SDK 37:** apps that target Android 17 need permission to use the local network. `src/lib/permissions.ts` already asks for it, but that has not been tried on an Android 17 phone.
 - **iOS:** the screens would work there, but the native module exists only for Android and would have to be written in Swift.
 - **Name and icon:** both are set in `app.json`. A new `package` makes it a different app for Android, so don't change that one after publishing.
