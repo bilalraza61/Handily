@@ -16,7 +16,7 @@ It runs on Android 10 and later. Both phones need Handily, and they need to be o
 
 ## Run it
 
-You need Node 22 or later, JDK 17 or 21, and the Android SDK. Connect a phone with USB debugging turned on, or start an emulator.
+You need Node 22 or later, the Android SDK, and JDK 17 or 21 with `JAVA_HOME` pointing to it. Connect a phone with USB debugging turned on, or start an emulator.
 
 ```sh
 npm install
@@ -53,6 +53,7 @@ cd android && ./gradlew :handily-transfer:testDebugUnitTest   # the transfer its
 | `src/lib` | Codes, history, formatting, and the hooks that run a transfer. |
 | `src/components` | Shared interface parts. `Vessel` is the screen that fills up with files. |
 | `modules/handily-transfer` | The transfer itself, as a native module in Kotlin. |
+| `plugins` | Changes to the generated `android` folder. Right now it's one setting that lets the app build on Windows. |
 
 The sending phone opens a port and shows a code that holds its local address, the port and a secret number. The receiving phone connects, shows what is on offer and downloads it once you accept. File data never passes through JavaScript, so speed depends on the Wi-Fi and large files don't slow down the interface.
 
