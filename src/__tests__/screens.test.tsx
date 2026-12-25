@@ -38,7 +38,7 @@ jest.mock('expo-camera', () => ({
   useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
   CameraView: ({ onBarcodeScanned }: { onBarcodeScanned?: typeof mockScan }) => {
     mockScan = onBarcodeScanned;
-    return null;
+    return jest.requireActual('react').createElement('Camera', { testID: 'camera' });
   },
 }));
 
@@ -292,6 +292,8 @@ describe('receiving', () => {
 
   it('reads QR codes from Handily and explains others', async () => {
     const router = await open('/receive');
+    const camera = () => screen.queryByTestId('camera', { includeHiddenElements: true });
+    expect(camera()).not.toBeNull();
     await act(() => mockScan!({ data: 'https://example.com' }));
     expect(screen.getByText(/isn’t from Handily/)).toBeOnTheScreen();
     expect(router.getPathname()).toBe('/receive');
@@ -303,6 +305,9 @@ describe('receiving', () => {
     });
     await waitFor(() => expect(router.getPathname()).toBe(`/receive/${code}`));
     expect(mockNative.openTransfer.mock.calls).toEqual([[address.hosts, address.port, address.token]]);
+
+    // This screen stays open below. A camera left on would slow down the transfer and drain the battery.
+    expect(camera()).toBeNull();
   });
 
   it('accepts a typed code and points out typos', async () => {

@@ -34,12 +34,14 @@ function Scanner() {
   return (
     <View style={styles.camera}>
       <StatusBar style="light" />
-      <CameraView
-        style={StyleSheet.absoluteFill}
-        active={isFocused}
-        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-        onBarcodeScanned={isFocused ? ({ data }) => read(data) : undefined}
-      />
+      {/* This screen stays open below the next ones. The camera's own `active` property turns it off on iOS only. */}
+      {isFocused && (
+        <CameraView
+          style={StyleSheet.absoluteFill}
+          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          onBarcodeScanned={({ data }) => read(data)}
+        />
+      )}
       <Finder />
       <TopBar palette={ON_CAMERA} />
       <View style={[styles.instructions, { paddingBottom: bottom + 24 }]}>
