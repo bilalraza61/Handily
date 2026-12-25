@@ -42,7 +42,7 @@ cd android
 
 The APK ends up in `android/app/build/outputs/apk/release`. It is signed with the debug key, which is fine for your own phones but not for Google Play.
 
-The APK works on phones with 32-bit and 64-bit processors and takes up about 52 MB. For a single kind of phone it can be smaller: `-PreactNativeArchitectures=armeabi-v7a` makes one of 27 MB for cheap and older phones, which mostly run 32-bit versions of Android. An emulator on a PC needs `x86_64` there.
+The APK is about 26 MB and works on phones with 32-bit and 64-bit processors. For a single kind of phone it can be smaller: `-PreactNativeArchitectures=armeabi-v7a` makes one of 17 MB for cheap and older phones, which mostly run 32-bit versions of Android. An emulator on a PC needs `x86_64` there.
 
 ## Tests
 
@@ -80,6 +80,7 @@ The sending phone opens a port and shows a code that holds its local address, th
 
 - **Old versions of Android:** 7.0 is the oldest one that React Native supports. Up to Android 9, the phone asks for access to storage the first time someone saves files. Later versions don't need it.
 - **Phones with little memory:** Android closes the app soon after someone leaves it, sometimes even while its file picker is open. `HandilyTransferPackage.kt` and `PickFilesActivity.kt` make sure that shared files, links and picked files still arrive. To try it, press Home, run `adb shell am kill com.bilaldev61.handily` and share a photo to Handily.
+- **Size of the APK:** `useLegacyPackaging` in `app.json` compresses the native libraries, which halves the download. Without it, the APK for phones also crashes at the start on devices with an Intel or AMD processor, such as a PC emulator, because React Native looks for the libraries of the wrong processor there.
 - **Target SDK 37:** apps that target Android 17 need permission to use the local network. `src/lib/permissions.ts` already asks for it, but that has not been tried on an Android 17 phone.
 - **iOS:** the screens would work there, but the native module exists only for Android and would have to be written in Swift.
 - **Name and icon:** both are set in `app.json`. A new `package` makes it a different app for Android, so don't change that one after publishing.
