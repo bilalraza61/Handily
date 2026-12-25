@@ -108,7 +108,7 @@ describe('sending', () => {
     expect(screen.getByLabelText(code.split('').join(' '))).toBeOnTheScreen();
 
     await emit('onReceiverUpdate', receiver({ state: 'looking' }));
-    expect(screen.getByText('Galaxy A52 is looking at your files')).toBeOnTheScreen();
+    expect(screen.getByText('Galaxy A52 found your files. Tap Save there to start.')).toBeOnTheScreen();
 
     await emit('onReceiverUpdate', receiver({ sentBytes: 2_000_000, sentFiles: 1 }));
     expect(screen.getByRole('progressbar', { name: 'Sending to Galaxy A52' })).toHaveAccessibilityValue({ now: 50 });
@@ -129,6 +129,19 @@ describe('sending', () => {
     await emit('onReceiverUpdate', receiver({ state: 'stopped', sentBytes: 1 }));
     expect(screen.getByText('Galaxy A52 disconnected. It can carry on by trying again.')).toBeOnTheScreen();
     expect(screen.getByLabelText('QR code for the other phone')).toBeOnTheScreen();
+  });
+
+  it('starts fresh for another phone, but still shows one that comes back', async () => {
+    const complete = { state: 'done', sentBytes: 4_000_000, sentFiles: 2 } as const;
+    await offerPhotos();
+    await emit('onReceiverUpdate', receiver({ id: 'a', name: 'Pixel 7', state: 'stopped' }));
+    await emit('onReceiverUpdate', receiver({ id: 'b', ...complete }));
+    await press('Send to another phone');
+    expect(screen.queryByText(/disconnected/)).not.toBeOnTheScreen();
+    expect(screen.getByText('2 files, 4 MB')).toBeOnTheScreen();
+
+    await emit('onReceiverUpdate', receiver({ id: 'a', name: 'Pixel 7', ...complete }));
+    expect(screen.getByRole('progressbar', { name: 'Sent to Pixel 7' })).toBeOnTheScreen();
   });
 
   it('asks before leaving in the middle of a transfer, and takes the offer down afterwards', async () => {
@@ -163,6 +176,36 @@ describe('sending', () => {
     const router = await open('/');
     expect(await screen.findByText('beach.jpg')).toBeOnTheScreen();
     expect(router.getPathname()).toBe('/send');
+  });
+
+  it('goes back to choosing when other files are shared while a code is showing', async () => {
+    await offerPhotos();
+    mockNative.takeSharedFiles.mockResolvedValueOnce([{ uri: 'content://notes/1', name: 'notes.txt', size: 500 }]);
+    await emit('onFilesShared');
+    expect(await screen.findByText('notes.txt')).toBeOnTheScreen();
+    expect(screen.queryByText('beach.jpg')).not.toBeOnTheScreen();
+    expect(mockNative.stopOffer).toHaveBeenCalled();
+  });
+
+  it('keeps files that were shared during a transfer for the next one', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation();
+    await offerPhotos();
+    await emit('onReceiverUpdate', receiver({ sentBytes: 1 }));
+    mockNative.takeSharedFiles.mockResolvedValueOnce([{ uri: 'content://notes/1', name: 'notes.txt', size: 500 }]);
+    await emit('onFilesShared');
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Stop sending?', expect.any(String), expect.any(Array)));
+
+    await emit('onReceiverUpdate', receiver({ state: 'done', sentBytes: 4_000_000, sentFiles: 2 }));
+    await press('Done');
+    expect(await screen.findByText('notes.txt')).toBeOnTheScreen();
+  });
+
+  it('explains why a shared link cannot be sent', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation();
+    mockNative.takeSharedFiles.mockRejectedValueOnce(failure('ERR_NOTHING_TO_SEND'));
+    const router = await open('/');
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('This can’t be sent', expect.any(String)));
+    expect(router.getPathname()).toBe('/');
   });
 });
 

@@ -1,6 +1,7 @@
 import HandilyTransfer from '@modules/handily-transfer';
-import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
-import { useEffect } from 'react';
+import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, usePathname } from 'expo-router';
+import { useEffect, useEffectEvent } from 'react';
+import { Alert } from 'react-native';
 
 import { OutboxProvider, useOutbox } from '@/lib/outbox';
 import { usePalette } from '@/theme';
@@ -30,15 +31,25 @@ function Screens() {
 /** Opens the send screen with the files that someone shared from another app. */
 function useSharedFiles() {
   const { replace } = useOutbox();
-  useEffect(() => {
-    const open = async () => {
+  const pathname = usePathname();
+
+  const open = useEffectEvent(async () => {
+    try {
       const files = await HandilyTransfer.takeSharedFiles();
       if (files.length === 0) return;
       replace(files);
-      router.navigate('/send');
-    };
+    } catch {
+      Alert.alert('This can’t be sent', 'Handily only sends files. If this is one, tap Send and pick it there.');
+      return;
+    }
+    // The code on that screen is for other files. If someone is receiving them, going back asks first.
+    if (pathname === '/send/offer') router.back();
+    else router.navigate('/send');
+  });
+
+  useEffect(() => {
     open();
-    const subscription = HandilyTransfer.addListener('onFilesShared', open);
+    const subscription = HandilyTransfer.addListener('onFilesShared', () => open());
     return () => subscription.remove();
-  }, [replace]);
+  }, []);
 }

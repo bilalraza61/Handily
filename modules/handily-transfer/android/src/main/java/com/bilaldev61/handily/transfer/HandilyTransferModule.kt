@@ -41,6 +41,9 @@ class HandilyTransferModule : Module() {
   private var incoming: IncomingTransfer? = null
   private var sharedUris = emptyList<Uri>()
 
+  /** Something was shared that cannot be sent, such as a link. */
+  private var sharedNothing = false
+
   override fun definition() = ModuleDefinition {
     Name("HandilyTransfer")
 
@@ -83,12 +86,16 @@ class HandilyTransferModule : Module() {
 
     AsyncFunction("takeSharedFiles") {
       collectSharedFiles(appContext.currentActivity?.intent)
+      if (sharedNothing) {
+        sharedNothing = false
+        throw CodedException("ERR_NOTHING_TO_SEND", "Only files can be sent", null)
+      }
       sharedUris.map { storage.describe(it).toMap() }.also { sharedUris = emptyList() }
     }
 
     OnNewIntent { intent ->
       collectSharedFiles(intent)
-      if (sharedUris.isNotEmpty()) sendEvent("onFilesShared")
+      if (sharedUris.isNotEmpty() || sharedNothing) sendEvent("onFilesShared")
     }
 
     OnDestroy {
@@ -211,8 +218,9 @@ class HandilyTransferModule : Module() {
         IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
       else -> return
     }
-    intent.removeExtra(Intent.EXTRA_STREAM)
-    if (uris.isNotEmpty()) sharedUris = uris.filter(storage::mayRead)
+    intent.action = null // Take everything only once.
+    sharedUris = uris.filter(storage::mayRead)
+    sharedNothing = sharedUris.isEmpty()
   }
 
   /** The name from the settings. Some old phones have none, and a bare "SM-J510F" means nothing to most people. */

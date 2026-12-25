@@ -35,7 +35,8 @@ export type TransferErrorCode =
   | 'ERR_CANNOT_SAVE'
   | 'ERR_STOPPED'
   | 'ERR_FILE_GONE'
-  | 'ERR_NO_APP';
+  | 'ERR_NO_APP'
+  | 'ERR_NOTHING_TO_SEND';
 
 type Events = {
   onReceiverUpdate(receiver: Receiver): void;
@@ -61,7 +62,10 @@ declare class HandilyTransfer extends NativeModule<Events> {
   /** Shows a received file in whichever app handles its type. */
   openFile(uri: string): Promise<void>;
 
-  /** The files another app sent here through the share sheet. Each file is returned once. */
+  /**
+   * The files another app sent here through the share sheet. Each file is returned once. Rejects with
+   * `ERR_NOTHING_TO_SEND` when it was something else, such as a link.
+   */
   takeSharedFiles(): Promise<LocalFile[]>;
 }
 

@@ -29,10 +29,12 @@ export default function Offer() {
   // Files shared from another app in the meantime belong to the next offer, not to this one.
   const [files] = useState(outbox.files);
   const { offer, receivers, retry } = useOffer(files);
-  const [seenIds, setSeenIds] = useState<string[]>([]);
+  const [past, setPast] = useState<Receiver[]>([]);
 
-  const active = receivers.filter(({ state }) => state === 'receiving');
-  const finished = receivers.filter(({ id, state }) => state === 'done' && !seenIds.includes(id));
+  // Every update makes a new object, so a phone that comes back shows up again.
+  const current = receivers.filter((receiver) => !past.includes(receiver));
+  const active = current.filter(({ state }) => state === 'receiving');
+  const finished = current.filter(({ state }) => state === 'done');
 
   useStopConfirmation(active.length > 0, {
     title: 'Stop sending?',
@@ -75,6 +77,7 @@ export default function Offer() {
               label="Done"
               palette={colors}
               onPress={() => {
+                if (outbox.files !== files) return router.back();
                 outbox.replace([]);
                 router.dismissTo('/');
               }}
@@ -83,7 +86,7 @@ export default function Offer() {
               label="Send to another phone"
               kind="quiet"
               palette={colors}
-              onPress={() => setSeenIds(receivers.map(({ id }) => id))}
+              onPress={() => setPast(receivers)}
             />
           </>
         )}
@@ -95,8 +98,8 @@ export default function Offer() {
     <Code
       address={offer.status === 'ready' ? offer.address : null}
       files={files}
-      looking={receivers.find(({ state }) => state === 'looking')}
-      stopped={receivers.find(({ state }) => state === 'stopped')}
+      looking={current.find(({ state }) => state === 'looking')}
+      stopped={current.find(({ state }) => state === 'stopped')}
     />
   );
 }
@@ -141,7 +144,7 @@ function Code({ address, files, looking, stopped }: CodeProps) {
         )}
         <AppText variant="strong" color={filled.text} accessibilityLiveRegion="polite" style={styles.status}>
           {looking
-            ? `${looking.name} is looking at your files`
+            ? `${looking.name} found your files. Tap Save there to start.`
             : stopped
               ? `${stopped.name} disconnected. It can carry on by trying again.`
               : formatFiles(files)}
