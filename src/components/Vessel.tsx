@@ -21,7 +21,9 @@ type Props = {
  * A screen that holds files the way a glass holds water.
  *
  * The content is drawn twice, once for the empty part and once, clipped to the level, for the full part. That keeps
- * text readable while the surface passes right through it. Only the first copy reacts to touches and screen readers.
+ * text readable while the surface passes right through it. A clipped view has a straight edge, so the waves above that
+ * edge lie behind the first copy. In front of it, they would hide a strip of the text. Only the first copy reacts to
+ * touches and screen readers.
  */
 export function Vessel({ level, isMoving, children }: Props) {
   const palette = usePalette();
@@ -48,21 +50,21 @@ export function Vessel({ level, isMoving, children }: Props) {
     <View
       style={[styles.vessel, { backgroundColor: palette.background }]}
       onLayout={({ nativeEvent }) => setSize(nativeEvent.layout)}>
+      {size.height > 0 && (
+        <Animated.View pointerEvents="none" style={[styles.surface, { transform: [{ translateY: depth }] }]}>
+          <Wave width={size.width} isMoving={isMoving && !reducesMotion} />
+        </Animated.View>
+      )}
       {children(palette)}
       {size.height > 0 && (
         <Animated.View
           pointerEvents="none"
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
-          style={[StyleSheet.absoluteFill, { transform: [{ translateY: depth }] }]}>
-          <View style={styles.surface}>
-            <Wave width={size.width} isMoving={isMoving && !reducesMotion} />
-          </View>
-          <View style={[styles.window, { backgroundColor: filled.background }]}>
-            <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: counter }] }]}>
-              {children(filled)}
-            </Animated.View>
-          </View>
+          style={[styles.window, { transform: [{ translateY: depth }] }]}>
+          <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: counter }] }]}>
+            {children(filled)}
+          </Animated.View>
         </Animated.View>
       )}
     </View>
@@ -108,7 +110,7 @@ function useReducedMotion(): boolean {
 
 const styles = StyleSheet.create({
   vessel: { flex: 1, overflow: 'hidden' },
-  window: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
+  window: { ...StyleSheet.absoluteFill, overflow: 'hidden', backgroundColor: filled.background },
   // One pixel of overlap hides the seam between the wave and the area below it.
   surface: { position: 'absolute', top: 1 - WAVE_HEIGHT, left: 0 },
 });
