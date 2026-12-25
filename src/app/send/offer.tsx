@@ -40,7 +40,7 @@ export default function Offer() {
 
   useStopConfirmation(active.length > 0, {
     title: 'Stop sending?',
-    message: `${names(active)} won’t get the rest of the files.`,
+    message: `${names(active)} won’t get the rest of the files for now. You can continue later from History.`,
     stop: 'Stop sending',
   });
 
@@ -133,7 +133,7 @@ function Code({ address, files, looking, stopped }: CodeProps) {
           {looking
             ? `${looking.name} found your files. Tap Save there to start.`
             : stopped
-              ? `${stopped.name} disconnected. It can carry on by trying again.`
+              ? `${stopped.name} disconnected. It comes back by itself, or when you tap Try again there.`
               : 'On the other phone, open Handily and tap Receive.'}
         </AppText>
         <View style={[styles.tile, { minHeight: size + 2 * QUIET_ZONE }]}>
@@ -165,14 +165,14 @@ function Code({ address, files, looking, stopped }: CodeProps) {
   );
 }
 
-/** For a phone that used the code before it expired. A new code would only make it start over. */
+/** For a phone that used the code before it expired. With a new code, someone would have to scan it there. */
 function describeWait({ name, state }: Receiver): Problem {
   return state === 'stopped'
     ? {
         title: `${name} disconnected`,
-        advice: 'Tap Try again on that phone, and it carries on where it stopped. Until then, keep this screen open.',
+        advice: 'It comes back by itself, or when you tap Try again there, and carries on where it stopped. Until then, keep this screen open.',
         next: 'retry',
-        retryButton: { label: 'Start over with a new code', kind: 'quiet' },
+        retryButton: { label: 'Make a new code', kind: 'quiet' },
       }
     : {
         title: `${name} found your files`,

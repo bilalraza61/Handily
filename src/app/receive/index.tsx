@@ -1,5 +1,5 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -22,6 +22,8 @@ export default function Scan() {
 function Scanner() {
   const router = useRouter();
   const isFocused = useIsFocused();
+  // The phone that a stopped transfer came from.
+  const { from } = useLocalSearchParams<{ from?: string }>();
   const { bottom } = useSafeAreaInsets();
   const [isForeign, setIsForeign] = useState(false);
 
@@ -51,7 +53,9 @@ function Scanner() {
         <AppText color={ON_CAMERA.text} accessibilityLiveRegion="polite" style={styles.hint}>
           {isForeign
             ? 'That code isn’t from Handily. On the other phone, open Handily and tap Send.'
-            : 'On the other phone, open Handily, tap Send and pick the files.'}
+            : from
+              ? `On ${from}, open Handily and tap History, then Continue. Or send the same files again.`
+              : 'On the other phone, open Handily, tap Send and pick the files.'}
         </AppText>
         <Button
           label="Type the code instead"

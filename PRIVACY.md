@@ -19,7 +19,8 @@ Only the phones that use the code you show them. Anyone who sees the code can re
 ## What stays on your phone, and how to delete it
 
 - **Files you received** are saved in the folder Download/Handily. They stay there until you delete them, even if you remove the app.
-- **The history** lists the names of the files, the other phone and the time of each transfer. It is only stored on your phone and isn't part of Android's backups. To delete it, open History and tap **Clear history**, or remove the app.
+- **The history** lists the names of the files, the other phone and the time of each transfer. It is only stored on your phone and isn't part of Android's backups. If sending stopped, Handily also remembers which files it was sending, so that you can continue. To delete the history, open it and tap **Clear history**, or remove the app.
+- **Unfinished files.** If receiving stopped, Handily keeps what has arrived for up to a week, so that you can continue. Other apps can't see it as a finished file. To delete it sooner, open History and tap **×** next to that transfer, or tap **Clear history**.
 
 Files you sent are stored on the other phone. Only the person who has that phone can delete them there.
 

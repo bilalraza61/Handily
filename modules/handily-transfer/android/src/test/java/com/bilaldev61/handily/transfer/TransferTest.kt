@@ -21,6 +21,8 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import javax.crypto.SecretKeyFactory
@@ -29,12 +31,22 @@ import kotlin.concurrent.thread
 import kotlin.io.path.createTempDirectory
 import kotlin.random.Random
 
+/** Renames like Android does. */
+internal fun replace(from: File, to: File): Boolean {
+  Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+  return true
+}
+
 /** Runs both sides of a transfer against each other over a real connection, without the TLS layer. */
 class TransferTest {
   private val certificate = "the sender's certificate".toByteArray()
   private val updates = LinkedBlockingQueue<ReceiverUpdate>()
-  private val saved = mutableMapOf<String, ByteArray>()
-  private val discarded = mutableListOf<String>()
+  private val folder = createTempDirectory().toFile()
+  private val downloads = FakeDownloads()
+  private val saved get() = downloads.saved
+  private val discarded get() = downloads.discarded
+  private var days = 0L
+  private val unfinished = UnfinishedTransfers(folder, downloads) { System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days) }
   private val open = mutableListOf<Closeable>()
   private var connection: Socket? = null
   private val expiries = LinkedBlockingQueue<Boolean>()
@@ -43,7 +55,10 @@ class TransferTest {
   private var now = 0L
 
   @After
-  fun closeEverything() = open.forEach { it.closeQuietly() }
+  fun closeEverything() {
+    open.forEach { it.closeQuietly() }
+    folder.deleteRecursively()
+  }
 
   @Test
   fun `delivers files of every size unchanged`() {
@@ -73,9 +88,10 @@ class TransferTest {
     val results = LinkedBlockingQueue<ByteArray>()
     repeat(4) {
       thread {
-        val sink = MemorySink("a.bin") { _, received -> results += received }
-        IncomingTransfer({ connect(port) }, codeKey, "Phone $it", { sink }) { _, _ -> }
-          .apply { open(); receive() }
+        val downloads = FakeDownloads()
+        val notes = UnfinishedTransfers(File(folder, "phone $it"), downloads)
+        IncomingTransfer({ connect(port) }, codeKey, "Phone $it", downloads, notes) {}.apply { open(); receive() }
+        results += downloads.saved.getValue("a.bin")
       }
     }
     repeat(4) { assertArrayEquals(bytes, results.poll(10, TimeUnit.SECONDS)) }
@@ -225,6 +241,311 @@ class TransferTest {
     assertEquals(2_200_000, done.sentBytes)
   }
 
+  /** Stops a transfer in the middle of film.mp4, after 1.4 of its 2 MB. Everything before that is complete. */
+  private fun stopHalfway(files: List<OfferedFile>) {
+    val receiver = receiver(offer(files)) { name, count ->
+      if (name == "film.mp4" && count > 1_400_000) connection!!.close()
+    }
+    receiver.open()
+    assertFailure(Failure.CONNECTION_LOST) { receiver.receive() }
+    receiver.close()
+    downloads.onWrite = { _, _ -> }
+    updates.clear()
+  }
+
+  /** Counts the bytes that are written from now on. */
+  private fun countWritten(action: () -> Unit): Int {
+    val last = mutableMapOf<String, Int>()
+    var total = 0
+    downloads.parts.values.forEach { last["film.mp4"] = it.size() }
+    downloads.onWrite = { name, count ->
+      total += count - (last[name]?.takeIf { it < count } ?: 0)
+      last[name] = count
+    }
+    action()
+    return total
+  }
+
+  @Test
+  fun `another transfer with a new code goes on where the last one stopped`() {
+    val photo = Random(20).nextBytes(9_000_000)
+    val film = Random(21).nextBytes(2_000_000)
+    val offered = listOf(file("photo.jpg", photo), file("film.mp4", film), file("last.txt", ByteArray(10)))
+    stopHalfway(offered)
+    val kept = unfinished.all().single().receivedBytes
+
+    val receiver = receiver(offer(offered))
+    receiver.open()
+    assertEquals(kept, receiver.keptBytes)
+    assertEquals(11_000_010 - kept, receiver.missingBytes)
+    val written = countWritten { assertEquals(3, receiver.receive().size) }
+    assertEquals(11_000_010 - kept, written.toLong())
+    assertArrayEquals(photo, saved["photo.jpg"])
+    assertArrayEquals(film, saved["film.mp4"])
+    assertEquals(11_000_010, awaitUpdate(ReceiverState.DONE).sentBytes)
+    assertTrue(unfinished.all().isEmpty())
+    assertTrue(downloads.parts.isEmpty())
+  }
+
+  @Test
+  fun `goes on even if other files are on offer besides, in another order`() {
+    val film = Random(22).nextBytes(2_000_000)
+    stopHalfway(listOf(file("a.txt", ByteArray(5)), file("film.mp4", film)))
+
+    val receiver = receiver(offer(listOf(file("new.txt", ByteArray(7)), file("film.mp4", film))))
+    receiver.open()
+    val written = countWritten { receiver.receive() }
+    assertTrue("$written", written < 700_000)
+    assertArrayEquals(film, saved["film.mp4"])
+    assertEquals("What only the old transfer needs stays complete", 5, saved["a.txt"]!!.size)
+  }
+
+  @Test
+  fun `a file that changed in the meantime is not mixed up with the old one`() {
+    val film = Random(23).nextBytes(2_000_000)
+    stopHalfway(listOf(file("a.bin", ByteArray(1_000)), file("film.mp4", film)))
+
+    val other = Random(24).nextBytes(2_000_000)
+    val otherA = Random(25).nextBytes(1_000)
+    val receiver = receiver(offer(listOf(file("a.bin", otherA), file("film.mp4", other))))
+    receiver.open()
+    assertEquals(2, receiver.receive().size)
+    assertArrayEquals(other, saved["film.mp4"])
+    assertArrayEquals(otherA, saved["a.bin"])
+    assertEquals(2_001_000, awaitUpdate(ReceiverState.DONE).sentBytes)
+  }
+
+  @Test
+  fun `only a changed ending is sent again`() {
+    val film = Random(26).nextBytes(12_000_000)
+    val receiver = receiver(offer(listOf(file("film.mp4", film)))) { _, count ->
+      if (count > 10_000_000) connection!!.close()
+    }
+    receiver.open()
+    assertFailure(Failure.CONNECTION_LOST) { receiver.receive() }
+    receiver.close()
+
+    val changed = film.copyOf().also { it[9_000_000]++ }
+    val next = receiver(offer(listOf(file("film.mp4", changed))))
+    next.open()
+    next.receive()
+    assertArrayEquals(changed, saved["film.mp4"])
+  }
+
+  @Test
+  fun `the parts can be deleted between looking and saving`() {
+    val film = Random(27).nextBytes(2_000_000)
+    val offered = listOf(file("film.mp4", film))
+    stopHalfway(offered)
+    val receiver = receiver(offer(offered))
+    receiver.open()
+    assertTrue(receiver.keptBytes > 0)
+    downloads.parts.clear()
+    receiver.receive()
+    assertArrayEquals(film, saved["film.mp4"])
+  }
+
+  @Test
+  fun `a file that is already here counts even if the sender can no longer read it`() {
+    val photo = Random(28).nextBytes(50_000)
+    val film = Random(29).nextBytes(2_000_000)
+    stopHalfway(listOf(file("photo.jpg", photo), file("film.mp4", film)))
+
+    val gone = { throw SecurityException("No access") }
+    val receiver = receiver(offer(listOf(OfferedFile("photo.jpg", 50_000, gone), OfferedFile("film.mp4", 2_000_000, gone))))
+    receiver.open()
+    assertEquals(listOf("saved:0", null), receiver.receive().map { it.uri })
+    awaitUpdate(ReceiverState.DONE)
+  }
+
+  @Test
+  fun `can stop again and again without losing anything`() {
+    val film = Random(30).nextBytes(20_000_000)
+    val offered = listOf(file("film.mp4", film))
+    var limit = 4_300_000
+    repeat(4) {
+      val receiver = receiver(offer(offered)) { _, count -> if (count > limit) connection!!.close() }
+      receiver.open()
+      assertFailure(Failure.CONNECTION_LOST) { receiver.receive() }
+      receiver.close()
+      assertTrue(unfinished.all().single().receivedBytes > limit)
+      limit += 4_300_000
+    }
+    val receiver = receiver(offer(offered))
+    receiver.open()
+    receiver.receive()
+    assertArrayEquals(film, saved["film.mp4"])
+  }
+
+  @Test
+  fun `reconnects by itself and says so`() {
+    val film = Random(31).nextBytes(2_000_000)
+    val progress = mutableListOf<Progress>()
+    var drops = 0
+    val port = offer(listOf(file("film.mp4", film)))
+    val receiver = receiver(port, patienceMs = 60_000, onProgress = { progress += it }) { _, count ->
+      if (count > 600_000 * (drops + 1) && drops < 2) {
+        drops++
+        connection!!.close()
+      }
+    }
+    receiver.open()
+    receiver.receive()
+    assertArrayEquals(film, saved["film.mp4"])
+    assertEquals(2, progress.count { !it.isConnected })
+    assertTrue("The progress may never go back", progress.zipWithNext().all { (a, b) -> a.bytes <= b.bytes })
+    awaitUpdate(ReceiverState.DONE)
+  }
+
+  @Test
+  fun `stops trying to reconnect when the person has had enough`() {
+    val port = offer(listOf(file("film.mp4", ByteArray(2_000_000))))
+    lateinit var receiver: IncomingTransfer
+    receiver = receiver(port, patienceMs = 60_000, onProgress = { if (!it.isConnected) thread { receiver.close() } }) {
+      _, count -> if (count > 600_000) connection!!.close()
+    }
+    receiver.open()
+    val start = System.nanoTime()
+    assertFailure(Failure.STOPPED) { receiver.receive() }
+    assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2))
+  }
+
+  @Test
+  fun `does not keep trying when the other phone has closed the offer`() {
+    val port = offer(listOf(file("film.mp4", ByteArray(2_000_000))))
+    var isGone = false
+    downloads.onWrite = { _, count ->
+      if (count > 600_000) {
+        isGone = true
+        connection!!.close()
+      }
+    }
+    val receiver = IncomingTransfer(
+      connect = { if (isGone) throw NobodyThereException(IOException("refused")) else connect(port) },
+      codeKey, "Galaxy A52", downloads, unfinished,
+    ) {}
+    receiver.open()
+    assertFailure(Failure.UNREACHABLE) { receiver.receive() }
+  }
+
+  @Test
+  fun `a phone that comes back replaces its old connection`() {
+    val slow = object : InputStream() {
+      private var left = 200
+      override fun read() = throw UnsupportedOperationException()
+      override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+        if (left-- == 0) return -1
+        Thread.sleep(10)
+        return length
+      }
+    }
+    val port = offer(listOf(OfferedFile("film.mp4", null) { slow }))
+    val (first, second) = List(2) { ask(port, id = "same") }
+    awaitUpdate(ReceiverState.RECEIVING)
+    // The old one hears that it is over, and nobody is told that this phone stopped.
+    assertThrows(IOException::class.java) { while (first.read() >= 0) Unit; throw IOException("closed") }
+    second.close()
+    awaitUpdate(ReceiverState.STOPPED)
+    assertNull(updates.poll(300, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun `works with a sender that cannot compare`() {
+    val film = Random(32).nextBytes(2_000_000)
+    stopHalfway(listOf(file("film.mp4", film)))
+    val requests = LinkedBlockingQueue<JSONObject>()
+    val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).also { open += it }
+    thread {
+      repeat(2) {
+        server.accept().use { socket ->
+          val input = DataInputStream(socket.getInputStream())
+          val output = DataOutputStream(socket.getOutputStream())
+          val hello = Wire.readMessage(input, Wire.MAX_UNPROVEN_BYTES)
+          val handshake = Handshake(Handshake.Role.SENDER, codeKey, certificate)
+          val proof = Wire.toHex(handshake.proofs(Wire.fromHex(hello.getString("share"))).sender)
+          Wire.writeMessage(output, JSONObject().put("ok", true).put("share", Wire.toHex(handshake.share)))
+          val request = Wire.readMessage(input, Wire.MAX_UNPROVEN_BYTES).also { requests += it }
+          val list = JSONArray().put(JSONObject().put("name", "film.mp4").put("size", film.size))
+          Wire.writeMessage(output, JSONObject().put("ok", true).put("name", "Old").put("proof", proof).put("files", list))
+          if (request.getString("want") == Wire.WANT_FILES) {
+            film.toList().chunked(Wire.CHUNK_BYTES).forEach { output.writeInt(it.size); output.write(it.toByteArray()) }
+            output.writeInt(Wire.END_OF_FILE)
+            input.readInt()
+          }
+        }
+      }
+    }
+    val receiver = receiver(server.localPort)
+    receiver.open()
+    assertEquals(0, receiver.keptBytes)
+    receiver.receive()
+    assertArrayEquals(film, saved["film.mp4"])
+    assertFalse(requests.any { it.optBoolean("compare") })
+  }
+
+  @Test
+  fun `forgets unfinished transfers after a week`() {
+    stopHalfway(listOf(file("film.mp4", ByteArray(2_000_000))))
+    days = 6
+    unfinished.clean()
+    assertEquals(1, unfinished.all().size)
+    days = 8
+    assertTrue(unfinished.all().isEmpty())
+    unfinished.clean()
+    assertTrue(downloads.parts.isEmpty())
+    assertTrue(folder.listFiles()!!.isEmpty())
+  }
+
+  @Test
+  fun `deletes the parts of a transfer that the person removed, and only those`() {
+    stopHalfway(listOf(file("film.mp4", ByteArray(2_000_000))))
+    val first = unfinished.all().single().id
+    stopHalfway(listOf(file("film.mp4", ByteArray(2_100_000))))
+    assertEquals(2, downloads.parts.size)
+    unfinished.delete(first)
+    unfinished.clean()
+    assertEquals(1, downloads.parts.size)
+    assertEquals(2_100_000L, unfinished.all().single().files.single().size)
+  }
+
+  @Test
+  fun `survives notes that broke off in the middle of a line`() {
+    stopHalfway(listOf(file("a.bin", ByteArray(5)), file("film.mp4", ByteArray(2_000_000))))
+    folder.listFiles()!!.single().appendText("{\"file\":1,\"ur")
+    assertEquals(setOf(1), unfinished.all().single().parts.keys)
+  }
+
+  @Test
+  fun `remembers nothing about a transfer that never got anywhere`() {
+    val receiver = receiver(offer(listOf(file("film.mp4", ByteArray(2_000_000)))))
+    receiver.open()
+    connectionLimit = 0
+    assertFailure(Failure.UNREACHABLE) { receiver.receive() }
+    receiver.close()
+    assertTrue(folder.listFiles()!!.isEmpty())
+  }
+
+  @Test
+  fun `parts in a folder go on where they stopped and stay hidden until they are complete`() {
+    val inFolder = FolderDownloads(File(folder, "downloads"), { "uri:${it.name}" }, { File(folder, "downloads/${it.drop(4)}") }, ::replace)
+    val sink = inFolder.create("film.mp4").apply { write("0123456789".toByteArray(), 10); pause() }
+    assertEquals(10L, inFolder.size(sink.location))
+    assertTrue(File(sink.location).name.startsWith("."))
+
+    val uri = inFolder.reopen(sink.location, "film.mp4", 7).run { write("abc".toByteArray(), 3); finish() }
+    assertEquals("uri:film.mp4", uri)
+    assertEquals("0123456abc", inFolder.read(uri).reader().readText())
+    assertNull(inFolder.size(sink.location))
+
+    val kept = inFolder.create("b").apply { pause() }
+    val other = inFolder.create("c").apply { pause() }
+    inFolder.deleteUnfinished(setOf(kept.location))
+    assertEquals(0L, inFolder.size(kept.location))
+    assertNull(inFolder.size(other.location))
+    assertEquals(10L, inFolder.size(uri))
+    assertThrows(IOException::class.java) { inFolder.reopen(other.location, "c", 0) }
+  }
+
   @Test
   fun `skips files the sender can no longer read and delivers the rest`() {
     val bytes = Random(3).nextBytes(100_000)
@@ -244,14 +565,14 @@ class TransferTest {
     receiver.open()
     val result = receiver.receive()
 
-    assertEquals(listOf(null, null, "saved:fine.jpg"), result.map { it.uri })
+    assertEquals(listOf(null, null, "saved:0"), result.map { it.uri })
     assertArrayEquals(bytes, saved["fine.jpg"])
     assertEquals(setOf("deleted.jpg", "broken.jpg"), discarded.toSet())
     awaitUpdate(ReceiverState.DONE)
   }
 
   @Test
-  fun `stopping keeps complete files, removes the unfinished one and tells the sender`() {
+  fun `stopping keeps complete files, hides the unfinished one and tells the sender`() {
     val port = offer(listOf(file("first.bin", ByteArray(1_000)), file("second.bin", ByteArray(20_000_000))))
     lateinit var receiver: IncomingTransfer
     receiver = receiver(port) { name, _ -> if (name == "second.bin") thread { receiver.close() }.join(50) }
@@ -260,8 +581,12 @@ class TransferTest {
     assertFailure(Failure.STOPPED) { receiver.receive() }
     receiver.close()
     assertEquals(setOf("first.bin"), saved.keys)
-    assertEquals(listOf("second.bin"), discarded)
+    assertEquals(1, downloads.parts.size)
     awaitUpdate(ReceiverState.STOPPED)
+    val left = unfinished.all().single()
+    assertEquals("Pixel 7", left.senderName)
+    assertEquals(mapOf(0 to "saved:0"), left.complete)
+    assertEquals(1_000L + downloads.parts.values.single().size(), left.receivedBytes)
   }
 
   @Test
@@ -296,14 +621,7 @@ class TransferTest {
       override fun read(bytes: ByteArray, offset: Int, length: Int) = length
     }
     val port = offer(listOf(OfferedFile("endless", null) { endless }), stallTimeoutMs = 1_000)
-    val socket = connect(port).socket
-    val output = DataOutputStream(socket.getOutputStream())
-    val handshake = Handshake(Handshake.Role.RECEIVER, codeKey, certificate)
-    Wire.writeMessage(output, hello().put("share", Wire.toHex(handshake.share)))
-    val answer = Wire.readMessage(DataInputStream(socket.getInputStream()), Wire.MAX_UNPROVEN_BYTES)
-    val proof = handshake.proofs(Wire.fromHex(answer.getString("share"))).receiver
-    val request = JSONObject().put("proof", Wire.toHex(proof)).put("id", "test").put("want", Wire.WANT_FILES)
-    Wire.writeMessage(output, request)
+    ask(port, id = "test")
 
     awaitUpdate(ReceiverState.STOPPED)
   }
@@ -323,7 +641,7 @@ class TransferTest {
     val receiver = receiver(offer(listOf(file("a.bin", ByteArray(10))))) { _, _ -> connection!!.shutdownOutput() }
     receiver.open()
 
-    assertEquals(listOf("saved:a.bin"), receiver.receive().map { it.uri })
+    assertEquals(listOf("saved:0"), receiver.receive().map { it.uri })
     awaitUpdate(ReceiverState.STOPPED)
   }
 
@@ -346,7 +664,7 @@ class TransferTest {
     val port = offer(listOf(file("a.bin", ByteArray(1))))
     connect(port).socket.use {
       Wire.writeMessage(DataOutputStream(it.getOutputStream()), hello().put("v", 1))
-      val answer = Wire.readMessage(DataInputStream(it.getInputStream()), Wire.MAX_WELCOME_BYTES)
+      val answer = Wire.readMessage(DataInputStream(it.getInputStream()), Wire.MAX_LIST_BYTES)
       assertEquals(Failure.DIFFERENT_VERSION.code, answer.getString("error"))
     }
   }
@@ -421,19 +739,43 @@ class TransferTest {
     port: Int,
     code: CodeKey = codeKey,
     seenCertificate: ByteArray = certificate,
+    patienceMs: Long = 0,
+    onProgress: (Progress) -> Unit = {},
     onWrite: (name: String, bytes: Int) -> Unit = { _, _ -> },
-  ) = IncomingTransfer(
-    connect = { connect(port, seenCertificate) },
-    codeKey = code,
-    deviceName = "Galaxy A52",
-    createSink = { name -> MemorySink(name, onWrite) { finished, bytes -> saved[finished] = bytes } },
-  ) { _, _ -> }.also { open += it }
+  ): IncomingTransfer {
+    downloads.onWrite = onWrite
+    return IncomingTransfer(
+      connect = { connect(port, seenCertificate) },
+      codeKey = code,
+      deviceName = "Galaxy A52",
+      downloads = downloads,
+      unfinished = unfinished,
+      patienceMs = patienceMs,
+      onProgress = onProgress,
+    ).also { open += it }
+  }
+
+  private var connectionLimit = Int.MAX_VALUE
 
   private fun connect(port: Int, seenCertificate: ByteArray = certificate): Connection {
+    if (connectionLimit-- <= 0) throw IOException("No route")
     val socket = Socket(InetAddress.getLoopbackAddress(), port)
     connection = socket
     open += socket
     return Connection(socket, seenCertificate)
+  }
+
+  /** Asks for the files like a real phone, and returns what the sender says from then on. */
+  private fun ask(port: Int, id: String): InputStream {
+    val socket = connect(port).socket
+    val output = DataOutputStream(socket.getOutputStream())
+    val handshake = Handshake(Handshake.Role.RECEIVER, codeKey, certificate)
+    Wire.writeMessage(output, hello().put("share", Wire.toHex(handshake.share)))
+    val answer = Wire.readMessage(DataInputStream(socket.getInputStream()), Wire.MAX_UNPROVEN_BYTES)
+    val proof = handshake.proofs(Wire.fromHex(answer.getString("share"))).receiver
+    val request = JSONObject().put("proof", Wire.toHex(proof)).put("id", id).put("want", Wire.WANT_FILES)
+    Wire.writeMessage(output, request)
+    return socket.getInputStream()
   }
 
   private fun hello() = JSONObject()
@@ -466,25 +808,58 @@ class TransferTest {
   private fun assertFailure(expected: Failure, action: () -> Unit) =
     assertEquals(expected, assertThrows(TransferException::class.java) { action() }.failure)
 
-  private inner class MemorySink(
-    private val name: String,
-    private val onWrite: (name: String, bytes: Int) -> Unit = { _, _ -> },
-    private val onFinish: (name: String, bytes: ByteArray) -> Unit,
-  ) : FileSink {
-    private val bytes = ByteArrayOutputStream()
+  /** The location of a part is "part:3", and that of a complete file "saved:3". */
+  private class FakeDownloads : Downloads {
+    val saved = mutableMapOf<String, ByteArray>()
+    val parts = mutableMapOf<String, ByteArrayOutputStream>()
+    val discarded = mutableListOf<String>()
+    private val uris = mutableMapOf<String, String>()
+    private var count = 0
+    var onWrite: (name: String, bytes: Int) -> Unit = { _, _ -> }
 
-    override fun write(bytes: ByteArray, count: Int) {
-      this.bytes.write(bytes, 0, count)
-      onWrite(name, this.bytes.size())
+    override fun create(name: String): FileSink = Sink("part:${count++}", name, ByteArrayOutputStream())
+
+    override fun reopen(location: String, name: String, bytes: Long): FileSink {
+      val old = parts[location] ?: throw IOException("$location is gone")
+      return Sink(location, name, ByteArrayOutputStream().apply { write(old.toByteArray(), 0, bytes.toInt()) })
     }
 
-    override fun finish(): String {
-      onFinish(name, bytes.toByteArray())
-      return "saved:$name"
+    override fun read(location: String): InputStream = ByteArrayInputStream(at(location) ?: throw IOException("Gone"))
+
+    override fun size(location: String) = at(location)?.size?.toLong()
+
+    override fun deleteUnfinished(except: Set<String>) {
+      parts.keys.retainAll(except)
     }
 
-    override fun discard() {
-      discarded += name
+    private fun at(location: String) = parts[location]?.toByteArray() ?: uris[location]?.let(saved::get)
+
+    private inner class Sink(
+      override val location: String,
+      private val name: String,
+      private val content: ByteArrayOutputStream,
+    ) : FileSink {
+      init {
+        parts[location] = content
+      }
+
+      override fun write(bytes: ByteArray, count: Int) {
+        content.write(bytes, 0, count)
+        onWrite(name, content.size())
+      }
+
+      override fun finish(): String {
+        parts -= location
+        saved[name] = content.toByteArray()
+        return "saved:${uris.size}".also { uris[it] = name }
+      }
+
+      override fun pause() {}
+
+      override fun discard() {
+        parts -= location
+        discarded += name
+      }
     }
   }
 

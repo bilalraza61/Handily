@@ -6,12 +6,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.InetAddress
 import java.net.Socket
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocket
+import kotlin.io.path.createTempDirectory
 import kotlin.random.Random
 
 /** The encrypted connection. Phones older than Android 10 do not know TLS 1.3, so both versions have to work. */
@@ -41,12 +42,9 @@ class TlsTest {
 
   private fun assertArrives(protocol: String) {
     val bytes = Random(1).nextBytes(1_000_000)
-    val saved = ByteArrayOutputStream()
-    val sink = object : FileSink {
-      override fun write(bytes: ByteArray, count: Int) = saved.write(bytes, 0, count)
-      override fun finish() = "saved"
-      override fun discard() = Unit
-    }
+    val folder = createTempDirectory().toFile()
+    val downloads = FolderDownloads(File(folder, "Handily"), publish = { it.path }, find = ::File, rename = ::replace)
+    val unfinished = UnfinishedTransfers(File(folder, "unfinished"), downloads)
     val file = OfferedFile("film.mp4", bytes.size.toLong()) { ByteArrayInputStream(bytes) }
     val port = listener.socket.localPort
     val used = mutableListOf<String>()
@@ -58,12 +56,13 @@ class TlsTest {
         Tls.connect(plain, "127.0.0.1", port, listOf(protocol))
           .also { used += (it.socket as SSLSocket).session.protocol }
       }
-      IncomingTransfer(connect, CodeKey(1), "Galaxy J5", { sink }) { _, _ -> }.use {
+      IncomingTransfer(connect, CodeKey(1), "Galaxy J5", downloads, unfinished) {}.use {
         it.open()
         it.receive()
       }
     }
-    assertArrayEquals(bytes, saved.toByteArray())
+    assertArrayEquals(bytes, File(folder, "Handily/film.mp4").readBytes())
+    folder.deleteRecursively()
     assertEquals(listOf(protocol, protocol), used)
   }
 }

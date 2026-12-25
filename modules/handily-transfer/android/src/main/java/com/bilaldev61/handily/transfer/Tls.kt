@@ -20,7 +20,7 @@ internal object Tls {
   /** Codes have room for this many ports. See `src/lib/code.ts`. */
   val PORTS = 47600..47615
 
-  /** Phones older than Android 10 only know TLS 1.2. The proofs in [CodeKey] protect that one just as well. */
+  /** Phones older than Android 10 only know TLS 1.2. The proofs in [Handshake] protect that one just as well. */
   private val PROTOCOLS = listOf("TLSv1.3", "TLSv1.2")
 
   private const val READ_TIMEOUT_MS = 20_000
@@ -76,7 +76,7 @@ internal object Tls {
 
   /**
    * Accepts the self-signed certificate of any sender, since no authority vouches for a phone. This is only safe
-   * because [CodeKey] proves, right after the handshake and before anything is shown or saved, that this very
+   * because [Handshake] proves, right after the handshake and before anything is shown or saved, that this very
    * certificate belongs to the phone that showed the code.
    */
   @SuppressLint("CustomX509TrustManager")

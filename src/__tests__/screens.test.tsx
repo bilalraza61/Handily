@@ -23,6 +23,10 @@ const mockNative = {
   openFile: jest.fn(),
   pickFiles: jest.fn(),
   takeSharedFiles: jest.fn(),
+  getUnfinished: jest.fn(),
+  deleteUnfinished: jest.fn(),
+  findFiles: jest.fn(),
+  keepAccess: jest.fn(),
 };
 let mockScan: ((event: { data: string }) => void) | undefined;
 
@@ -54,6 +58,7 @@ const photos = [
 const transfer: IncomingTransfer = {
   senderName: 'Pixel 7',
   files: photos.map(({ name, size }) => ({ name, size })),
+  keptBytes: 0,
   freeBytes: 10_000_000,
 };
 
@@ -79,6 +84,7 @@ beforeEach(async () => {
   mockNative.getHosts.mockResolvedValue(address.hosts);
   mockNative.openTransfer.mockResolvedValue(transfer);
   mockNative.takeSharedFiles.mockResolvedValue([]);
+  mockNative.getUnfinished.mockResolvedValue([]);
   await clearHistory();
 });
 
@@ -123,7 +129,7 @@ describe('sending', () => {
     await offerPhotos();
     await emit('onReceiverUpdate', receiver({ sentBytes: 1 }));
     await emit('onReceiverUpdate', receiver({ state: 'stopped', sentBytes: 1 }));
-    expect(screen.getByText('Galaxy A52 disconnected. It can carry on by trying again.')).toBeOnTheScreen();
+    expect(screen.getByText('Galaxy A52 disconnected. It comes back by itself, or when you tap Try again there.')).toBeOnTheScreen();
     expect(screen.getByLabelText('QR code for the other phone')).toBeOnTheScreen();
   });
 
@@ -156,14 +162,14 @@ describe('sending', () => {
     await emit('onCodeExpired', { mayFinish: true });
     await emit('onReceiverUpdate', receiver({ state: 'stopped', sentBytes: 2_800_000, sentFiles: 1 }));
     expect(screen.getByText('Galaxy A52 disconnected')).toBeOnTheScreen();
-    expect(screen.getByText(/^Tap Try again on that phone/)).toBeOnTheScreen();
+    expect(screen.getByText(/^It comes back by itself/)).toBeOnTheScreen();
     expect(screen.queryByText('This code has expired')).not.toBeOnTheScreen();
 
     await emit('onReceiverUpdate', receiver({ sentBytes: 2_800_000, sentFiles: 1 }));
     expect(screen.getByRole('progressbar', { name: 'Sending to Galaxy A52' })).toHaveAccessibilityValue({ now: 70 });
 
     await emit('onReceiverUpdate', receiver({ state: 'stopped', sentBytes: 2_800_000, sentFiles: 1 }));
-    await press('Start over with a new code');
+    await press('Make a new code');
     expect(await screen.findByLabelText('QR code for the other phone')).toBeOnTheScreen();
     expect(screen.queryByText(/disconnected/)).not.toBeOnTheScreen();
   });
@@ -281,7 +287,7 @@ describe('receiving', () => {
     expect(mockNative.receiveFiles).not.toHaveBeenCalled();
 
     await press('Save 2 files');
-    await emit('onReceiveProgress', { receivedBytes: 1_000_000, receivedFiles: 1 });
+    await emit('onReceiveProgress', { receivedBytes: 1_000_000, receivedFiles: 1, isConnected: true });
     expect(screen.getByRole('progressbar', { name: 'From Pixel 7' })).toHaveAccessibilityValue({ now: 25 });
 
     await act(() =>
@@ -295,6 +301,27 @@ describe('receiving', () => {
     await fireEvent.press(screen.getByText('beach.jpg'));
     expect(mockNative.openFile).toHaveBeenCalledWith('content://downloads/1');
     expect(await loadHistory()).toMatchObject([{ direction: 'received', peer: 'Pixel 7' }]);
+  });
+
+  it('says so while it tries to reconnect', async () => {
+    mockNative.receiveFiles.mockReturnValue(new Promise(() => {}));
+    await open(`/receive/${code}`);
+    await screen.findByText(/wants to send you/);
+    await press('Save 2 files');
+    await emit('onReceiveProgress', { receivedBytes: 2_800_000, receivedFiles: 1, isConnected: false });
+    expect(screen.getByRole('progressbar', { name: 'Reconnecting to Pixel 7' })).toHaveAccessibilityValue({ now: 70 });
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeOnTheScreen();
+    await emit('onReceiveProgress', { receivedBytes: 2_900_000, receivedFiles: 1, isConnected: true });
+    expect(screen.getByRole('progressbar', { name: 'From Pixel 7' })).toBeOnTheScreen();
+  });
+
+  it('only asks for room for what is missing when part of the files is here', async () => {
+    mockNative.openTransfer.mockResolvedValue({ ...transfer, keptBytes: 2_800_000, freeBytes: 1_500_000 });
+    mockNative.receiveFiles.mockResolvedValue([]);
+    await open(`/receive/${code}`);
+    expect(await screen.findByText('70% is already on this phone. Only the rest will be sent.')).toBeOnTheScreen();
+    await press('Continue');
+    await waitFor(() => expect(mockNative.receiveFiles).toHaveBeenCalled());
   });
 
   it('carries on after a lost connection instead of starting over', async () => {
@@ -378,6 +405,77 @@ describe('receiving', () => {
 });
 
 describe('history', () => {
+  /** Stops sending at 70%, like someone who leaves the screen. */
+  const stopSending = async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation();
+    mockNative.pickFiles.mockResolvedValue(photos);
+    await open('/');
+    await press('Send');
+    await press('Photos and videos');
+    await screen.findByText('2 files, 4 MB');
+    await press('Show code');
+    await screen.findByLabelText('QR code for the other phone');
+    await emit('onReceiverUpdate', receiver({ sentBytes: 2_720_000, sentFiles: 1 }));
+    await emit('onReceiverUpdate', receiver({ sentBytes: 2_800_000, sentFiles: 1 }));
+    await press('Stop');
+    await act(() => alert.mock.calls[0][2]![1].onPress!());
+    await waitFor(() => expect(mockNative.stopOffer).toHaveBeenCalled());
+    await press('Back');
+    await press('History');
+    expect(await screen.findByText('Stopped at 70%')).toBeOnTheScreen();
+    return alert;
+  };
+
+  it('offers the same files again when sending stopped', async () => {
+    await stopSending();
+    mockNative.startOffer.mockClear();
+    mockNative.findFiles.mockResolvedValue(photos);
+    await press('Continue');
+    expect(await screen.findByLabelText('QR code for the other phone')).toBeOnTheScreen();
+    expect(mockNative.findFiles).toHaveBeenCalledWith(photos.map(({ uri }) => uri));
+    expect(mockNative.startOffer).toHaveBeenCalledWith(photos.map(({ uri }) => uri));
+
+    await emit('onReceiverUpdate', receiver({ id: 'b', state: 'done', sentBytes: 4_000_000, sentFiles: 2 }));
+    expect((await loadHistory()).map(({ stopped }) => stopped)).toEqual([undefined]);
+  });
+
+  it('asks for the files when they can no longer be opened', async () => {
+    const alert = await stopSending();
+    mockNative.findFiles.mockResolvedValue([photos[0]]);
+    await press('Continue');
+    await waitFor(() => expect(alert).toHaveBeenLastCalledWith('Pick the files again', expect.any(String)));
+    expect(screen.getByText('beach.jpg')).toBeOnTheScreen();
+    expect(screen.getByText('Ready to send')).toBeOnTheScreen();
+  });
+
+  it('continues to receive by scanning a new code, or gives up', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation();
+    mockNative.getUnfinished.mockResolvedValue([
+      {
+        id: 'x',
+        time: Date.now(),
+        senderName: 'Pixel 7',
+        receivedBytes: 2_800_000,
+        files: [
+          { name: 'beach.jpg', size: 1_000_000, uri: 'content://downloads/1' },
+          { name: 'film.mp4', size: 3_000_000, uri: null },
+        ],
+      },
+    ]);
+    const router = await open('/history');
+    expect(await screen.findByText('Stopped at 70%')).toBeOnTheScreen();
+    await press('Give up on the transfer from Pixel 7');
+    expect(mockNative.deleteUnfinished).not.toHaveBeenCalled();
+
+    await press('Continue');
+    expect(router.getPathname()).toBe('/receive');
+    expect(screen.getByText(/^On Pixel 7, open Handily and tap History/)).toBeOnTheScreen();
+
+    mockNative.getUnfinished.mockResolvedValue([]);
+    await act(() => alert.mock.calls[0][2]![1].onPress!());
+    expect(mockNative.deleteUnfinished).toHaveBeenCalledWith(['x']);
+  });
+
   it('links to the privacy policy, which Google Play asks for', async () => {
     const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     await open('/history');

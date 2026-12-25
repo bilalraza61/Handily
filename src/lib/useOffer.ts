@@ -2,10 +2,14 @@ import HandilyTransfer, { type Address, type LocalFile, type Receiver } from '@m
 import { useCallback, useEffect, useState } from 'react';
 
 import { errorCode } from '@/lib/errors';
-import { addToHistory } from '@/lib/history';
+import { transferProgress } from '@/lib/format';
+import { saveSent } from '@/lib/history';
 import { askForLocalNetwork } from '@/lib/permissions';
 
 const NETWORK_CHECK_MS = 3000;
+
+/** How far a transfer has to get until the history hears of it again. */
+const SAVED_STEP = 0.05;
 
 type OfferState =
   | { status: 'starting' }
@@ -22,15 +26,20 @@ export function useOffer(files: LocalFile[]) {
 
   useEffect(() => {
     let isOpen = true;
+    const notes = new Map<string, { receiver: Receiver; savedProgress: number | null }>();
+    const save = (receiver: Receiver) => {
+      const progress = transferProgress(files, receiver.sentBytes, receiver.sentFiles);
+      saveSent(receiver.name, files, progress, receiver.state === 'done');
+      return progress;
+    };
     const subscription = HandilyTransfer.addListener('onReceiverUpdate', (receiver) => {
       setReceivers((all) => update(all, receiver));
-      if (receiver.state === 'done') {
-        addToHistory({
-          direction: 'sent',
-          peer: receiver.name,
-          files: files.map(({ name, size }) => ({ name, size, uri: null })),
-        });
-      }
+      if (receiver.state === 'looking') return;
+      // Android can close the app at any moment, so this cannot wait for the end.
+      const saved = notes.get(receiver.id)?.savedProgress ?? null;
+      const progress = transferProgress(files, receiver.sentBytes, receiver.sentFiles);
+      const isWorthIt = receiver.state !== 'receiving' || saved === null || progress - saved >= SAVED_STEP;
+      notes.set(receiver.id, { receiver, savedProgress: isWorthIt ? save(receiver) : saved });
     });
 
     const expiry = HandilyTransfer.addListener('onCodeExpired', ({ mayFinish }) =>
@@ -52,6 +61,7 @@ export function useOffer(files: LocalFile[]) {
     return () => {
       isOpen = false;
       subscription.remove();
+      notes.forEach(({ receiver }) => receiver.state === 'receiving' && save(receiver));
       expiry.remove();
       HandilyTransfer.stopOffer();
     };

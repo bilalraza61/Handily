@@ -39,6 +39,7 @@ class PickFilesActivity : Activity() {
 
     val clip = data?.clipData
     val uris = if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri } else listOf(data?.data)
+    PhoneStorage(applicationContext).rememberAccess(uris.filterNotNull())
     answer(uris.filterNotNull())
   }
 

@@ -3,6 +3,7 @@ import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, usePathname } fr
 import { useEffect, useEffectEvent } from 'react';
 import { Alert } from 'react-native';
 
+import { forgetOldFiles } from '@/lib/history';
 import { OutboxProvider, useOutbox } from '@/lib/outbox';
 import { usePalette } from '@/theme';
 
@@ -36,6 +37,7 @@ function useSharedFiles() {
   const open = useEffectEvent(async () => {
     try {
       const files = await HandilyTransfer.takeSharedFiles();
+      void forgetOldFiles(files);
       if (files.length === 0) return;
       replace(files);
     } catch {

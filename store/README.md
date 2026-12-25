@@ -23,7 +23,8 @@ Everything to copy into [Play Console](https://play.google.com/console) for Hand
 >
 > Good to know
 > • Photos and videos keep their original quality.
-> • If the connection drops, trying again carries on where it stopped.
+> • If the connection drops, Handily reconnects by itself and carries on where it stopped.
+> • Transfers that stopped can continue from History for up to a week.
 > • Several phones can receive the same files at once.
 > • It works on Android 7 and newer, also on small and older phones.
 >
@@ -38,7 +39,7 @@ Everything to copy into [Play Console](https://play.google.com/console) for Hand
 
 - App icon: `icon.png`
 - Feature graphic: `feature-graphic.png`
-- Phone screenshots: `screenshot-1.png` to `screenshot-4.png`
+- Phone screenshots: `screenshot-1.png` to `screenshot-5.png`
 
 **Category:** Tools
 
@@ -51,5 +52,5 @@ Everything to copy into [Play Console](https://play.google.com/console) for Hand
 - **Data safety:** Handily doesn't collect or share data in the sense of the form. The files are encrypted from phone to phone and only go where the person sends them, which the form doesn't count. Read the questions before answering, because the developer is responsible for the answers.
 - **Foreground service, connected device:** choose the use case "Continuous data transfer to an external device".
   - What it does: *The person picks files and shows a code, or scans a code and taps Save. The service then keeps the direct Wi-Fi connection to the other phone open until the files have arrived. A notification shows while it runs.*
-  - If it is interrupted: *The transfer stops, and the person has to try again.*
+  - If it is interrupted: *The transfer stops, and the person has to continue it from History with a new code.*
   - Video: Google asks for a link to one. It has to show someone sending a file: picking it, scanning the code on the other phone, and the progress.

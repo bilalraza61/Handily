@@ -7,7 +7,7 @@ import HandilyTransfer, {
 import { useCallback, useEffect, useState } from 'react';
 
 import { errorCode, MAY_NOT_SAVE } from '@/lib/errors';
-import { addToHistory } from '@/lib/history';
+import { addReceived } from '@/lib/history';
 import { askForLocalNetwork, askToSaveFiles } from '@/lib/permissions';
 
 type IncomingState =
@@ -18,11 +18,13 @@ type IncomingState =
   /** `transfer` is null when the connection never came about. */
   | { step: 'failed'; transfer: IncomingTransfer | null; error: unknown };
 
+const NO_PROGRESS: ReceiveProgress = { receivedBytes: 0, receivedFiles: 0, isConnected: true };
+
 /** Connects to the phone at this address and receives from it. Leaving the screen stops the transfer. */
 export function useIncoming(address: Address) {
   const [attempt, setAttempt] = useState(0);
   const [incoming, setIncoming] = useState<IncomingState>({ step: 'connecting' });
-  const [progress, setProgress] = useState<ReceiveProgress>({ receivedBytes: 0, receivedFiles: 0 });
+  const [progress, setProgress] = useState<ReceiveProgress>(NO_PROGRESS);
 
   useEffect(() => {
     let isOpen = true;
@@ -49,11 +51,12 @@ export function useIncoming(address: Address) {
 
   const receive = useCallback(async (transfer: IncomingTransfer) => {
     if (!(await askToSaveFiles())) return setIncoming({ step: 'failed', transfer, error: MAY_NOT_SAVE });
+    setProgress((last) => ({ ...last, isConnected: true }));
     setIncoming({ step: 'receiving', transfer });
     try {
       const files = await HandilyTransfer.receiveFiles();
       setIncoming({ step: 'done', transfer, files });
-      addToHistory({ direction: 'received', peer: transfer.senderName, files });
+      addReceived(transfer.senderName, files);
     } catch (error) {
       // The person left the screen, so there is nobody to tell.
       if (errorCode(error) !== 'ERR_STOPPED') setIncoming({ step: 'failed', transfer, error });

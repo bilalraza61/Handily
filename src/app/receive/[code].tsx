@@ -43,7 +43,7 @@ function Incoming({ address }: { address: Address }) {
 
   useStopConfirmation(incoming.step === 'receiving', {
     title: 'Stop receiving?',
-    message: 'Files that have already arrived stay in your Downloads.',
+    message: 'You can continue later from History. Files that have already arrived stay in your Downloads.',
     stop: 'Stop receiving',
   });
 
@@ -73,8 +73,8 @@ function Incoming({ address }: { address: Address }) {
         <TransferView
           level={received}
           percent={received}
-          isMoving
-          title={`From ${senderName}`}
+          isMoving={progress.isConnected}
+          title={progress.isConnected ? `From ${senderName}` : `Reconnecting to ${senderName}`}
           files={files}
           bytes={progress.receivedBytes}
           completeFiles={progress.receivedFiles}
@@ -94,8 +94,10 @@ function Incoming({ address }: { address: Address }) {
 function OfferedFiles({ transfer, onAccept }: { transfer: IncomingTransfer; onAccept: () => void }) {
   const palette = usePalette();
   const { bottom } = useSafeAreaInsets();
-  const bytes = totalBytes(transfer.files) ?? 0;
-  const fits = bytes < transfer.freeBytes;
+  const total = totalBytes(transfer.files);
+  const { keptBytes, freeBytes } = transfer;
+  const missingBytes = (total ?? 0) - keptBytes;
+  const kept = total ? `${Math.floor((keptBytes / total) * 100)}%` : formatBytes(keptBytes);
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
       <StatusBar style={palette.isDark ? 'light' : 'dark'} />
@@ -109,16 +111,23 @@ function OfferedFiles({ transfer, onAccept }: { transfer: IncomingTransfer; onAc
             <AppText variant="title" color={palette.text} accessibilityRole="header">
               {transfer.senderName} wants to send you {formatFiles(transfer.files)}
             </AppText>
+            {keptBytes > 0 && (
+              <AppText color={palette.muted}>{kept} is already on this phone. Only the rest will be sent.</AppText>
+            )}
           </View>
         }
         renderItem={({ item }) => <FileRow file={item} palette={palette} />}
       />
       <View style={[styles.footer, { paddingBottom: bottom + 24 }]}>
-        {fits ? (
-          <Button label={`Save ${formatCount(transfer.files.length)}`} palette={palette} onPress={onAccept} />
+        {missingBytes < freeBytes ? (
+          <Button
+            label={keptBytes > 0 ? 'Continue' : `Save ${formatCount(transfer.files.length)}`}
+            palette={palette}
+            onPress={onAccept}
+          />
         ) : (
           <AppText color={palette.danger}>
-            This phone has only {formatBytes(transfer.freeBytes)} left. Free up {formatBytes(bytes - transfer.freeBytes)}{' '}
+            This phone has only {formatBytes(freeBytes)} left. Free up {formatBytes(missingBytes - freeBytes)}{' '}
             to receive {transfer.files.length === 1 ? 'this file' : 'these files'}.
           </AppText>
         )}

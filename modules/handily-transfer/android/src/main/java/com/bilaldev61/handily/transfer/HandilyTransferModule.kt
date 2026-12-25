@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.system.ErrnoException
+import android.system.OsConstants
 import androidx.core.content.IntentCompat
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
@@ -16,6 +18,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.SecureRandom
@@ -29,6 +32,7 @@ class HandilyTransferModule : Module() {
   }
   private val network by lazy { LocalNetwork(context) }
   private val storage by lazy { PhoneStorage(context) }
+  private val unfinished by lazy { UnfinishedTransfers(File(context.filesDir, "unfinished"), storage.downloads) }
 
   /** Runs one call at a time, in order. Otherwise a stop could overtake the start it was meant for. */
   @OptIn(ExperimentalCoroutinesApi::class)
@@ -80,6 +84,28 @@ class HandilyTransferModule : Module() {
       incoming = null
       withContext(Dispatchers.IO) { transfer?.close() }
       stopServiceWhenIdle()
+    }
+
+    AsyncFunction("getUnfinished") Coroutine { ->
+      withContext(Dispatchers.IO) { unfinished.all().map { it.toMap() } }
+    }
+
+    AsyncFunction("deleteUnfinished") Coroutine { ids: List<String> ->
+      withContext(Dispatchers.IO) {
+        ids.forEach(unfinished::delete)
+        // Otherwise the parts have to wait until the next transfer opens.
+        if (incoming == null) cleanUp()
+      }
+    }
+
+    AsyncFunction("findFiles") Coroutine { uris: List<String> ->
+      withContext(Dispatchers.IO) {
+        uris.map(Uri::parse).filter(storage::canOpen).map { storage.describe(it).toMap() }
+      }
+    }
+
+    AsyncFunction("keepAccess") Coroutine { uris: List<String> ->
+      withContext(Dispatchers.IO) { storage.keepAccess(uris.map(Uri::parse).toSet()) }
     }
 
     AsyncFunction("openFile") { uri: String -> openFile(Uri.parse(uri)) }
@@ -157,28 +183,47 @@ class HandilyTransferModule : Module() {
 
   private fun createTransfer(hosts: List<String>, port: Int, token: Int): IncomingTransfer {
     var lastEvent = 0L
+    var wasConnected = true
     return IncomingTransfer(
       connect = { connectToAny(hosts, port) },
       codeKey = CodeKey(token),
       deviceName = deviceName(),
-      createSink = storage::createDownload,
-    ) { bytes, files ->
+      downloads = storage.downloads,
+      unfinished = unfinished,
+    ) { progress ->
       val now = SystemClock.elapsedRealtime()
-      if (now - lastEvent < EVENT_INTERVAL_MS) return@IncomingTransfer
+      if (progress.isConnected == wasConnected && now - lastEvent < EVENT_INTERVAL_MS) return@IncomingTransfer
       lastEvent = now
+      wasConnected = progress.isConnected
       TransferService.keepAwake(context)
-      sendEvent("onReceiveProgress", mapOf("receivedBytes" to bytes.toDouble(), "receivedFiles" to files))
+      sendEvent(
+        "onReceiveProgress",
+        mapOf(
+          "receivedBytes" to progress.bytes.toDouble(),
+          "receivedFiles" to progress.files,
+          "isConnected" to progress.isConnected,
+        ),
+      )
     }
   }
 
   private fun open(transfer: IncomingTransfer): Map<String, Any> {
     transfer.open()
-    storage.deleteUnfinished() // Every earlier transfer is over by now.
+    cleanUp() // Every earlier transfer is over by now.
     return mapOf(
       "senderName" to transfer.senderName,
       "files" to transfer.files.map { mapOf("name" to it.name, "size" to it.size?.toDouble()) },
-      "freeBytes" to storage.freeBytes.toDouble(),
+      "keptBytes" to transfer.keptBytes.toDouble(),
+      "freeBytes" to (storage.freeBytes + unfinished.partBytes(except = transfer.keptLocations)).toDouble(),
     )
+  }
+
+  private fun cleanUp() {
+    try {
+      unfinished.clean()
+    } catch (_: RuntimeException) {
+      // This only makes room, so it must never keep anyone from receiving files.
+    }
   }
 
   private fun connectToAny(hosts: List<String>, port: Int): Connection {
@@ -187,7 +232,9 @@ class HandilyTransferModule : Module() {
       try {
         return Tls.connect(network.connect(host, port), host, port)
       } catch (e: IOException) {
-        lastError = e
+        // Only a phone that is there can refuse. That says more than another address that leads nowhere.
+        if ((e.cause as? ErrnoException)?.errno == OsConstants.ECONNREFUSED) lastError = NobodyThereException(e)
+        else if (lastError !is NobodyThereException) lastError = e
       }
     }
     throw lastError ?: IOException("No address to connect to")
@@ -197,6 +244,9 @@ class HandilyTransferModule : Module() {
     val transfer = incoming ?: throw TransferException(Failure.STOPPED)
     TransferService.start(context, "Receiving files")
     try {
+      if (!transfer.hasStarted && transfer.missingBytes > storage.freeBytes) {
+        unfinished.deleteParts(except = transfer.keptLocations)
+      }
       return transfer.receive().map { mapOf("name" to it.name, "size" to it.size.toDouble(), "uri" to it.uri) }
     } finally {
       if (offer == null) TransferService.stop(context)
@@ -259,6 +309,16 @@ class HandilyTransferModule : Module() {
     }
 
   private fun FileInfo.toMap() = mapOf("uri" to uri.toString(), "name" to name, "size" to size?.toDouble())
+
+  private fun UnfinishedTransfer.toMap() = mapOf(
+    "id" to id,
+    "time" to time.toDouble(),
+    "senderName" to senderName,
+    "receivedBytes" to receivedBytes.toDouble(),
+    "files" to files.mapIndexed { index, file ->
+      mapOf("name" to file.name, "size" to file.size?.toDouble(), "uri" to complete[index])
+    },
+  )
 
   private fun ReceiverUpdate.toMap() = mapOf(
     "id" to id,

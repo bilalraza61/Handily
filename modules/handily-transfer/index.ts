@@ -21,9 +21,27 @@ export type Receiver = {
   sentFiles: number;
 };
 
-export type ReceiveProgress = { receivedBytes: number; receivedFiles: number };
+/** `isConnected` is false while this phone tries to get back to a sender it has lost. */
+export type ReceiveProgress = { receivedBytes: number; receivedFiles: number; isConnected: boolean };
 
-export type IncomingTransfer = { senderName: string; files: IncomingFile[]; freeBytes: number };
+export type IncomingTransfer = {
+  senderName: string;
+  files: IncomingFile[];
+  /** How much of the files seems to be here already, from a transfer that stopped. */
+  keptBytes: number;
+  /** How much still fits on this phone, on top of `keptBytes`. */
+  freeBytes: number;
+};
+
+/** A transfer to this phone that stopped before everything was here. */
+export type UnfinishedTransfer = {
+  id: string;
+  time: number;
+  senderName: string;
+  receivedBytes: number;
+  /** `uri` is null for the files that are not complete. */
+  files: { name: string; size: number | null; uri: string | null }[];
+};
 
 /** The `code` of errors that these functions reject with. */
 export type TransferErrorCode =
@@ -60,10 +78,18 @@ declare class HandilyTransfer extends NativeModule<Events> {
 
   /** Connects to a sender and reports what it offers. Nothing is downloaded yet. */
   openTransfer(hosts: string[], port: number, token: number): Promise<IncomingTransfer>;
-  /** Saves the files to Downloads/Handily. Call it again after a lost connection to continue. */
+  /**
+   * Saves the files to Downloads/Handily, and goes on with what an earlier transfer left. When the connection drops, it
+   * tries to get it back for two minutes. Call it again after that to continue.
+   */
   receiveFiles(): Promise<ReceivedFile[]>;
-  /** Stops receiving. Files that are already complete stay. */
+  /** Stops receiving. Whatever has arrived stays, and another transfer of the same files goes on from there. */
   closeTransfer(): Promise<void>;
+
+  /** Transfers to this phone that can go on, for a week after they stopped. The latest one comes first. */
+  getUnfinished(): Promise<UnfinishedTransfer[]>;
+  /** Forgets these transfers and deletes their incomplete files. Complete ones stay. */
+  deleteUnfinished(ids: string[]): Promise<void>;
 
   /** Shows a received file in whichever app handles its type. */
   openFile(uri: string): Promise<void>;
@@ -76,6 +102,11 @@ declare class HandilyTransfer extends NativeModule<Events> {
    * returns them together with the new ones.
    */
   pickFiles(mimeTypes: string[], chosen: string[]): Promise<LocalFile[]>;
+
+  /** Describes those of the files that this phone can still read, even after the app was closed. */
+  findFiles(uris: string[]): Promise<LocalFile[]>;
+  /** This app may read picked files even after it was closed. This gives up that right for all others but these. */
+  keepAccess(uris: string[]): Promise<void>;
 
   /**
    * The files another app sent here through the share sheet. Each file is returned once. Rejects with

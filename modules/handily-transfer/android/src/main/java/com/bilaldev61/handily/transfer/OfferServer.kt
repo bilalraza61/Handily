@@ -37,7 +37,8 @@ internal data class ReceiverUpdate(
 )
 
 /**
- * Hands [files] to every phone that knows the code. Several phones can receive at once.
+ * Hands [files] to every phone that knows the code. Several phones can receive at once. One that comes back after it
+ * lost the connection replaces its old session, even if that one has not noticed yet.
  *
  * The code expires after [codeLifetimeMs] on [clock], which has to go on while the phone sleeps. Phones that used it
  * in time may still finish, even if their connection drops. After [MAX_WRONG_CODES] it stops working at once, also
@@ -67,6 +68,9 @@ internal class OfferServer(
   /** The ids of phones that have proven that they know the code. */
   private val knownReceivers = mutableSetOf<String>()
   private var wrongCodes = 0
+
+  /** The latest connection of every receiver. An older one may take a while to notice that it is dead. */
+  private val latest = mutableMapOf<String, Session>()
 
   /** What [onCodeExpired] heard last. Null while the code works. */
   private var reportedMayFinish: Boolean? = null
@@ -169,7 +173,7 @@ internal class OfferServer(
         )
       } catch (e: Exception) {
         // Mostly lost connections. Whatever it is, one receiver must not take the app down with it.
-        receiver?.let { if (it.state == ReceiverState.RECEIVING) report(it.copy(state = ReceiverState.STOPPED)) }
+        receiver?.let { if (it.state == ReceiverState.RECEIVING) announce(it.copy(state = ReceiverState.STOPPED)) }
       } finally {
         sessions -= this
         socket.closeQuietly()
@@ -187,6 +191,7 @@ internal class OfferServer(
       val id = request.optString("id").take(MAX_ID_LENGTH)
       val knowsCode = MessageDigest.isEqual(Wire.fromHex(request.optString("proof")), proofs.receiver)
       if (!admit(id, knowsCode)) return refuse(output, Failure.WRONG_CODE)
+      synchronized(latest) { latest.put(id, this) }?.socket?.closeQuietly()
 
       val firstFile = request.optInt("file").coerceIn(0, files.size)
       val offset = request.optLong("offset").coerceAtLeast(0)
@@ -201,8 +206,9 @@ internal class OfferServer(
       Wire.writeMessage(output, welcome(proofs.sender))
       if (request.optString("want") != Wire.WANT_FILES) return report(receiver)
 
+      val kept = if (request.optBoolean("compare")) Wire.readMessage(input, Wire.MAX_LIST_BYTES) else JSONObject()
       report(receiver.copy(state = ReceiverState.RECEIVING))
-      sendFiles(output, firstFile, offset)
+      sendFiles(input, output, firstFile, offset, kept)
       // The last megabytes may still be in the buffers of both phones, and on a slow Wi-Fi they need a while.
       deadline = after(stallTimeoutMs * 3)
       if (input.readInt() != Wire.RECEIVED) throw EOFException()
@@ -213,6 +219,7 @@ internal class OfferServer(
       .put("ok", true)
       .put("name", deviceName)
       .put("proof", Wire.toHex(proof))
+      .put("compares", true)
       .put(
         "files",
         JSONArray(files.map { JSONObject().put("name", it.name).put("size", it.size ?: JSONObject.NULL) }),
@@ -221,18 +228,26 @@ internal class OfferServer(
     private fun refuse(output: DataOutputStream, reason: Failure) =
       Wire.writeMessage(output, JSONObject().put("ok", false).put("error", reason.code))
 
-    private fun sendFiles(output: DataOutputStream, firstFile: Int, firstOffset: Long) {
+    /** [kept] has the number of bytes that the receiver already has of a file, by the position of the file. */
+    private fun sendFiles(
+      input: DataInputStream,
+      output: DataOutputStream,
+      firstFile: Int,
+      firstOffset: Long,
+      kept: JSONObject,
+    ) {
       val buffer = ByteArray(Int.SIZE_BYTES + Wire.CHUNK_BYTES)
       for (index in firstFile until files.size) {
         val file = files[index]
-        val offset = if (index == firstFile) firstOffset else 0
-        val startOfFile = receiver!!.sentBytes - offset
-
-        val source = try {
-          file.open().also { it.skipFully(offset) }
-        } catch (e: Exception) {
-          null // Deleted, or this app may no longer read it.
+        val startOfFile = receiver!!.sentBytes - if (index == firstFile) firstOffset else 0
+        val keptBytes = kept.optLong("$index")
+        val offset = when {
+          keptBytes > 0 -> compare(input, output, file, keptBytes, startOfFile, buffer)
+          index == firstFile -> firstOffset
+          else -> 0
         }
+
+        val source = offset?.let { openAt(file, it) }
         val end = source?.use { sendChunks(output, it, buffer) } ?: Wire.UNREADABLE
         output.writeInt(end)
 
@@ -240,6 +255,63 @@ internal class OfferServer(
         report(sent.copy(sentBytes = file.size?.let { startOfFile + it } ?: sent.sentBytes, sentFiles = index + 1))
       }
       output.flush()
+    }
+
+    private fun openAt(file: OfferedFile, offset: Long): InputStream? {
+      val source = try {
+        file.open()
+      } catch (_: Exception) {
+        return null // Deleted, or this app may no longer read it.
+      }
+      try {
+        source.skipFully(offset)
+        return source
+      } catch (_: Exception) {
+        source.closeQuietly()
+        return null
+      }
+    }
+
+    /** Returns the position to go on from, or null if the file cannot be read. */
+    private fun compare(
+      input: DataInputStream,
+      output: DataOutputStream,
+      file: OfferedFile,
+      keptBytes: Long,
+      startOfFile: Long,
+      buffer: ByteArray,
+    ): Long? {
+      val source = openAt(file, 0) ?: return null
+      source.use {
+        var same = 0L
+        var isSame = true
+        while (isSame && same < keptBytes) {
+          val block = try {
+            source.checksum(minOf(keptBytes - same, Wire.COMPARED_BYTES), buffer)
+          } catch (_: IOException) {
+            return null
+          }
+          if (block.bytes == 0L) break
+          output.writeInt(Wire.CHECKSUM)
+          output.write(block.checksum)
+          output.flush()
+          isSame = input.readBoolean()
+          if (isSame) same += block.bytes
+          report(receiver!!.copy(sentBytes = startOfFile + same))
+        }
+        val isWholeFile = try {
+          isSame && source.read() < 0
+        } catch (_: IOException) {
+          return null
+        }
+        output.writeInt(if (isWholeFile) Wire.END_OF_FILE else Wire.MORE_OF_FILE)
+        output.flush()
+
+        val start = input.readLong()
+        if (start !in 0..same) throw IOException("Cannot go on from $start")
+        report(receiver!!.copy(sentBytes = startOfFile + start))
+        return start
+      }
     }
 
     /** Returns the marker that closes this file. Trouble reading it must not break off the whole transfer. */
@@ -262,7 +334,12 @@ internal class OfferServer(
     private fun report(update: ReceiverUpdate) {
       receiver = update
       deadline = after(stallTimeoutMs)
-      onUpdate(update)
+      announce(update)
+    }
+
+    /** Says nothing when the same phone is already back with a new connection. */
+    private fun announce(update: ReceiverUpdate) = synchronized(latest) {
+      if (latest[update.id] === this) onUpdate(update)
     }
 
     private fun after(milliseconds: Long) = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(milliseconds)

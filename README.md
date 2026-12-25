@@ -4,15 +4,16 @@ Hand files to the phone next to you. Pick them, show a code, and the other phone
 
 ## Download
 
-**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.1.0/Handily.apk)** (26 MB, for Android 7.0 or newer)
+**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.2.0/Handily.apk)** (26 MB, for Android 7.0 or newer)
 
-Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.1.0) has every step and says what has been tested so far.
+Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.2.0) has every step and says what has been tested so far.
 
 <p>
   <img src="docs/home.png" width="200" alt="Home screen with one half to receive and one to send" />
   <img src="docs/code.png" width="200" alt="QR code and typed code on the sending phone" />
   <img src="docs/receiving.png" width="200" alt="The screen of the receiving phone filling up" />
   <img src="docs/saved.png" width="200" alt="List of saved files" />
+  <img src="docs/history.png" width="200" alt="History with a transfer that stopped at 69% and a button to continue it" />
 </p>
 
 ## What it does
@@ -20,7 +21,8 @@ Tap the link on your phone, then open the downloaded file to install it. If Andr
 - Sends any number of files of any type and size, in their original quality.
 - Connects by QR code, or by a 12-character code if there is no camera.
 - Sends to several phones at once.
-- Continues in the middle of a file after the connection drops.
+- Reconnects by itself after the connection drops, and goes on in the middle of the file.
+- Continues a transfer that stopped from History, for up to a week and even after the app was closed.
 - Keeps going while you use another app or the screen is off.
 - Takes files from the share menu of any other app.
 - Encrypts everything on the way.

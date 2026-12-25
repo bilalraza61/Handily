@@ -1,7 +1,5 @@
 package com.bilaldev61.handily.transfer
 
-import android.content.ContentUris
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.media.MediaScannerConnection
@@ -12,7 +10,6 @@ import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
-import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileNotFoundException
@@ -33,10 +30,23 @@ internal class PhoneStorage(private val context: Context) {
 
   private val receivedFiles = "${context.packageName}.received"
 
-  /** Up to Android 9 there is no collection of downloads, and apps write to the folder itself. */
-  @Suppress("DEPRECATION")
-  private val folder
-    get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER)
+  val downloads: Downloads by lazy {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) CollectionDownloads(resolver, FOLDER) else folderDownloads()
+  }
+
+  private fun folderDownloads(): Downloads {
+    @Suppress("DEPRECATION")
+    val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER)
+    return FolderDownloads(
+      folder,
+      publish = { file ->
+        // Without this, photos and videos would not show up in the gallery until the phone restarts.
+        MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
+        FileProvider.getUriForFile(context, receivedFiles, file).toString()
+      },
+      find = { uri -> File(folder, Uri.parse(uri).lastPathSegment.orEmpty()) },
+    )
+  }
 
   /**
    * Other apps can hand over any uri through the share sheet. Only content uris of other apps are accepted, and
@@ -80,120 +90,33 @@ internal class PhoneStorage(private val context: Context) {
 
   fun open(uri: Uri): InputStream = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
 
-  /**
-   * Removes what is left of a transfer that ended together with the app, for example because the battery was empty.
-   * Nobody gets to see such a file, but it can be the reason why the next ones do not fit.
-   */
-  fun deleteUnfinished() {
+  /** Whether this app can still open the file. */
+  fun canOpen(uri: Uri): Boolean =
     try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        unfinishedInCollection().forEach { resolver.delete(it, null, null) }
-      } else {
-        folder.listFiles { file -> file.name.startsWith(UNFINISHED) }?.forEach(File::delete)
-      }
-    } catch (_: RuntimeException) {
-      // This only makes room, so it must never keep anyone from receiving files.
-    }
-  }
-
-  /** Android itself removes these after a week. It does not show us the ones of other apps. */
-  @RequiresApi(Build.VERSION_CODES.Q)
-  private fun unfinishedInCollection(): List<Uri> {
-    val downloads = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-    // What replaces this function needs Android 11.
-    @Suppress("DEPRECATION") val all = MediaStore.setIncludePending(downloads)
-    val isUnfinished = "${MediaStore.Downloads.IS_PENDING} = 1"
-    return resolver.query(all, arrayOf(MediaStore.Downloads._ID), isUnfinished, null, null)?.use { row ->
-      generateSequence { row.takeIf { it.moveToNext() }?.getLong(0) }
-        .map { ContentUris.withAppendedId(downloads, it) }
-        .toList()
-    }.orEmpty()
-  }
-
-  /** The file stays hidden from other apps until it is complete. */
-  fun createDownload(name: String): FileSink =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) createInCollection(name) else createInFolder(name)
-
-  /**
-   * Android numbers files of the same name, but gives up after 31 copies. Android 10 does so when the file is
-   * created, later versions when it is published. From then on the time makes the name unique.
-   */
-  @RequiresApi(Build.VERSION_CODES.Q)
-  private fun createInCollection(name: String): FileSink {
-    val uniqueName = "${System.currentTimeMillis()} $name"
-    val uri = insertIntoCollection(name)
-      ?: insertIntoCollection(uniqueName)
-      ?: throw IOException("Could not create $name")
-    val output = resolver.openOutputStream(uri) ?: throw IOException("Could not write $name")
-
-    return object : FileSink {
-      override fun write(bytes: ByteArray, count: Int) = output.write(bytes, 0, count)
-
-      override fun finish(): String {
-        output.close()
-        if (!publish(uri, null) && !publish(uri, uniqueName)) throw IOException("Could not publish $name")
-        return uri.toString()
-      }
-
-      override fun discard() {
-        output.closeQuietly()
-        resolver.delete(uri, null, null)
-      }
-    }
-  }
-
-  @RequiresApi(Build.VERSION_CODES.Q)
-  private fun insertIntoCollection(name: String): Uri? {
-    val values = ContentValues().apply {
-      put(MediaStore.Downloads.DISPLAY_NAME, name)
-      put(MediaStore.Downloads.MIME_TYPE, mimeTypeOf(name))
-      put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER")
-      put(MediaStore.Downloads.IS_PENDING, 1)
-    }
-    return try {
-      resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-    } catch (_: IllegalStateException) {
-      null
-    }
-  }
-
-  @RequiresApi(Build.VERSION_CODES.Q)
-  private fun publish(uri: Uri, newName: String?): Boolean {
-    val values = ContentValues().apply {
-      put(MediaStore.Downloads.IS_PENDING, 0)
-      if (newName != null) put(MediaStore.Downloads.DISPLAY_NAME, newName)
-    }
-    return try {
-      resolver.update(uri, values, null, null) > 0
-    } catch (_: IllegalStateException) {
+      mayRead(uri) && resolver.openAssetFileDescriptor(uri, "r")?.use { true } == true
+    } catch (_: IOException) {
       false
+    } catch (_: RuntimeException) {
+      false // No permission, or the app that provides the file is gone.
+    }
+
+  /** Gives up the lasting right to read any files but [uris]. */
+  fun keepAccess(uris: Set<Uri>) {
+    resolver.persistedUriPermissions.map { it.uri }.filter { it !in uris }.forEach { uri ->
+      try {
+        resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      } catch (_: SecurityException) {
+        // Android has already taken it back.
+      }
     }
   }
 
-  private fun createInFolder(name: String): FileSink {
-    folder.mkdirs()
-    val unfinished = File.createTempFile(UNFINISHED, null, folder)
-    val output = unfinished.outputStream()
-
-    return object : FileSink {
-      override fun write(bytes: ByteArray, count: Int) = output.write(bytes, 0, count)
-
-      override fun finish(): String {
-        output.close()
-        val file = reserveName(folder, name)
-        if (!unfinished.renameTo(file)) {
-          file.delete()
-          throw IOException("Could not rename to $file")
-        }
-        // Without this, photos and videos would not show up in the gallery until the phone restarts.
-        MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
-        return FileProvider.getUriForFile(context, receivedFiles, file).toString()
-      }
-
-      override fun discard() {
-        output.closeQuietly()
-        unfinished.delete()
-      }
+  /** Asks Android to remember that this app may read files a person has just picked. */
+  fun rememberAccess(uris: List<Uri>) = uris.take(MAX_LASTING_PERMISSIONS).forEach { uri ->
+    try {
+      resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } catch (_: SecurityException) {
+      // Not every app that provides files offers this. Then the person has to pick them again.
     }
   }
 
@@ -205,32 +128,11 @@ internal class PhoneStorage(private val context: Context) {
       .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
   }
 
-  /**
-   * Goes by the extension and ignores what the sender claims. When type and extension disagree, Android
-   * appends another extension to the name.
-   */
-  private fun mimeTypeOf(name: String): String =
-    MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
-      ?: "application/octet-stream"
-
   private companion object {
     /** Inside Downloads. `handily_received_files.xml` has to name the same one. */
     const val FOLDER = "Handily"
 
-    /** The dot hides the file. */
-    const val UNFINISHED = ".handily-"
+    /** Android itself remembers only this many, and up to Android 10 even fewer. */
+    const val MAX_LASTING_PERMISSIONS = 512
   }
-}
-
-/**
- * Takes the first name that is still free: `film.mp4`, `film (1).mp4`, `film (2).mp4` and so on.
- *
- * Creating a file has to fail when it is already there. The shared storage of Android 7 breaks this rule for files it
- * has not looked at for a while, and the new file would replace the old one. Asking for the file first prevents that.
- */
-internal fun reserveName(folder: File, name: String, create: (File) -> Boolean = File::createNewFile): File {
-  val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
-  return generateSequence(0) { it + 1 }
-    .map { File(folder, if (it == 0) name else "${name.take(dot)} ($it)${name.drop(dot)}") }
-    .first { !it.exists() && create(it) }
 }
