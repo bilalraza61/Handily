@@ -39,6 +39,7 @@
       "expo-router",
       "./plugins/withShortNativePaths",
       "./plugins/withLeftToRight",
+      "./plugins/withOptionalCamera",
       [
         "expo-splash-screen",
         {

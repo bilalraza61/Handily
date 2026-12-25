@@ -53,7 +53,7 @@ cd android && ./gradlew :handily-transfer:testDebugUnitTest   # the transfer its
 | `src/lib` | Codes, history, formatting, and the hooks that run a transfer. |
 | `src/components` | Shared interface parts. `Vessel` is the screen that fills up with files. |
 | `modules/handily-transfer` | The transfer itself, as a native module in Kotlin. |
-| `plugins` | Changes to the generated `android` folder. The app builds on Windows, and phones set to Urdu or Arabic don't mirror the layout, because the text is English. |
+| `plugins` | Changes to the generated `android` folder. The app builds on Windows, phones without a back camera can install it from Google Play, and phones set to Urdu or Arabic don't mirror the layout, because the text is English. |
 
 The sending phone opens a port and shows a code that holds its local address, the port and a secret number. The receiving phone connects, shows what is on offer and downloads it once you accept. File data never passes through JavaScript, so speed depends on the Wi-Fi and large files don't slow down the interface.
 
