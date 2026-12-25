@@ -226,9 +226,13 @@ describe('receiving', () => {
     expect(screen.getByText(/isn’t from Handily/)).toBeOnTheScreen();
     expect(router.getPathname()).toBe('/receive');
 
-    await act(() => mockScan!({ data: toLink(address) }));
+    // The camera reports the same code again and again until the next screen is there.
+    await act(() => {
+      mockScan!({ data: toLink(address) });
+      mockScan!({ data: toLink(address) });
+    });
     await waitFor(() => expect(router.getPathname()).toBe(`/receive/${code}`));
-    expect(mockNative.openTransfer).toHaveBeenCalledWith(address.hosts, address.port, address.token);
+    expect(mockNative.openTransfer.mock.calls).toEqual([[address.hosts, address.port, address.token]]);
   });
 
   it('accepts a typed code and points out typos', async () => {
