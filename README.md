@@ -2,6 +2,12 @@
 
 Hand files to the phone next to you. Pick them, show a code, and the other phone scans it. The files go straight from one phone to the other over Wi-Fi, without an account, a cloud or an internet connection.
 
+## Download
+
+**[Download Handily.apk](https://github.com/bilalraza61/FileSyncApp-mobile/releases/download/v1.0.0/Handily.apk)** (26 MB, for Android 7.0 or newer)
+
+Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/FileSyncApp-mobile/releases/tag/v1.0.0) has every step and says what has been tested so far.
+
 <p>
   <img src="docs/home.png" width="200" alt="Home screen with one half to receive and one to send" />
   <img src="docs/code.png" width="200" alt="QR code and typed code on the sending phone" />
@@ -40,7 +46,7 @@ cd android
 ./gradlew assembleRelease
 ```
 
-The APK ends up in `android/app/build/outputs/apk/release`. It is signed with the debug key, which is fine for your own phones but not for Google Play.
+The APK ends up in `android/app/build/outputs/apk/release`. It is signed with the debug key, which is fine for your own phones but not for Google Play or for sharing it with others. Android doesn't install it over the downloaded Handily, which has a different key, so remove that one first.
 
 The APK is about 26 MB and works on phones with 32-bit and 64-bit processors. For a single kind of phone it can be smaller: `-PreactNativeArchitectures=armeabi-v7a` makes one of 17 MB for cheap and older phones, which mostly run 32-bit versions of Android. An emulator on a PC needs `x86_64` there.
 
