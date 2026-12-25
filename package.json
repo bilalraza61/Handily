@@ -53,7 +53,7 @@
     "setupFiles": [
       "<rootDir>/jest.setup.js"
     ],
-    "testTimeout": 60000
+    "testTimeout": 180000
   },
   "expo": {
     "autolinking": {

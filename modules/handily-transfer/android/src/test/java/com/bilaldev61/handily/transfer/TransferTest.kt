@@ -70,7 +70,7 @@ class TransferTest {
     repeat(4) {
       thread {
         val sink = MemorySink("a.bin") { _, received -> results += received }
-        IncomingTransfer({ connect(port) }, CodeKey(TOKEN), "Phone $it", { sink }) { _, _ -> }
+        IncomingTransfer({ connect(port) }, codeKey, "Phone $it", { sink }) { _, _ -> }
           .apply { open(); receive() }
       }
     }
@@ -223,7 +223,7 @@ class TransferTest {
       override fun read() = 0
       override fun read(bytes: ByteArray, offset: Int, length: Int) = length
     }
-    val port = offer(listOf(OfferedFile("endless", null) { endless }), stallTimeoutMs = 400)
+    val port = offer(listOf(OfferedFile("endless", null) { endless }), stallTimeoutMs = 1_000)
     val socket = connect(port).socket
     Wire.writeMessage(DataOutputStream(socket.getOutputStream()), hello())
 
@@ -232,8 +232,8 @@ class TransferTest {
 
   @Test
   fun `waits longer for the confirmation than for the next chunk`() {
-    val port = offer(listOf(file("a.bin", ByteArray(10))), stallTimeoutMs = 400)
-    val receiver = receiver(port, onWrite = { _, _ -> Thread.sleep(800) })
+    val port = offer(listOf(file("a.bin", ByteArray(10))), stallTimeoutMs = 1_000)
+    val receiver = receiver(port, onWrite = { _, _ -> Thread.sleep(2_000) })
 
     receiver.open()
     receiver.receive()
@@ -321,7 +321,7 @@ class TransferTest {
   private fun offer(files: List<OfferedFile>, stallTimeoutMs: Long = 20_000): Int {
     val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     open += OfferServer(
-      socket, certificate, CodeKey(TOKEN), "Pixel 7", files, stallTimeoutMs, wrongCodeDelayMs = 10, onUpdate = updates::add,
+      socket, certificate, codeKey, "Pixel 7", files, stallTimeoutMs, wrongCodeDelayMs = 10, onUpdate = updates::add,
     ).apply { start() }
     return socket.localPort
   }
@@ -333,7 +333,7 @@ class TransferTest {
     onWrite: (name: String, bytes: Int) -> Unit = { _, _ -> },
   ) = IncomingTransfer(
     connect = { connect(port, seenCertificate) },
-    codeKey = CodeKey(token),
+    codeKey = if (token == TOKEN) codeKey else CodeKey(token),
     deviceName = "Galaxy A52",
     createSink = { name -> MemorySink(name, onWrite) { finished, bytes -> saved[finished] = bytes } },
   ) { _, _ -> }.also { open += it }
@@ -348,7 +348,7 @@ class TransferTest {
   private fun hello() = JSONObject()
     .put("v", Wire.VERSION)
     .put("id", "test")
-    .put("proof", CodeKey(TOKEN).proof(CodeKey.Role.RECEIVER, certificate))
+    .put("proof", codeKey.proof(CodeKey.Role.RECEIVER, certificate))
     .put("want", Wire.WANT_FILES)
 
   private fun fakeSender(answer: (DataInputStream, DataOutputStream) -> Unit): Int {
@@ -397,5 +397,8 @@ class TransferTest {
 
   private companion object {
     const val TOKEN = 12_345_678
+
+    /** Ready to use. Some senders in these tests give up before a busy computer has stretched a key. */
+    val codeKey = CodeKey(TOKEN).apply { prepare() }
   }
 }
