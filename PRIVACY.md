@@ -11,6 +11,7 @@ This policy is about the Android app Handily: File Share. Its developer is [bila
 - **The camera.** It is only used to scan the code on the other phone. Handily doesn't save or send pictures from the camera. You can type the code instead.
 - **Your phone's address on the local network.** It is part of the code, because the other phone needs it to connect.
 - **Storage, on Android 9 and older.** Handily asks for it the first time you save files you received.
+- **Notifications, on Android 13 and newer.** Handily asks for them before the first transfer. They only show that a transfer is running. Transfers work without them too.
 
 ## Who else gets this information
 

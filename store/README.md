@@ -51,6 +51,6 @@ Everything to copy into [Play Console](https://play.google.com/console) for Hand
 - **Ads:** no.
 - **Data safety:** Handily doesn't collect or share data in the sense of the form. The files are encrypted from phone to phone and only go where the person sends them, which the form doesn't count. Read the questions before answering, because the developer is responsible for the answers.
 - **Foreground service, connected device:** choose the use case "Continuous data transfer to an external device".
-  - What it does: *The person picks files and shows a code, or scans a code and taps Save. The service then keeps the direct Wi-Fi connection to the other phone open until the files have arrived. A notification shows while it runs.*
+  - What it does: *The person picks files and shows a code, or scans a code and taps Save. The service then keeps the direct Wi-Fi connection to the other phone open until the files have arrived. A notification shows while it runs, if the person allows notifications.*
   - If it is interrupted: *The transfer stops, and the person has to continue it from History with a new code.*
   - Video: Google asks for a link to one. It has to show someone sending a file: picking it, scanning the code on the other phone, and the progress.

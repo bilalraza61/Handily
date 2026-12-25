@@ -4,9 +4,9 @@ Hand files to the phone next to you. Pick them, show a code, and the other phone
 
 ## Download
 
-**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.2.0/Handily.apk)** (26 MB, for Android 7.0 or newer)
+**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.2.1/Handily.apk)** (26 MB, for Android 7.0 or newer)
 
-Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.2.0) has every step and says what has been tested so far.
+Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.2.1) has every step and says what has been tested so far.
 
 <p>
   <img src="docs/home.png" width="200" alt="Home screen with one half to receive and one to send" />
@@ -88,6 +88,7 @@ The sending phone opens a port and shows a code that holds its local address, th
 ## Good to know when you change things
 
 - **Old versions of Android:** 7.0 is the oldest one that React Native supports. Up to Android 9, the phone asks for access to storage the first time someone saves files. Later versions don't need it.
+- **Notifications:** from Android 13 on, the phone asks whether Handily may show them, before the first transfer. Transfers also run without them.
 - **Phones with little memory:** Android closes the app soon after someone leaves it, sometimes even while its file picker is open. `HandilyTransferPackage.kt` and `PickFilesActivity.kt` make sure that shared files, links and picked files still arrive. To try it, press Home, run `adb shell am kill com.bilaldev61.handily` and share a photo to Handily.
 - **Size of the APK:** `useLegacyPackaging` in `app.json` compresses the native libraries, which halves the download. Without it, the APK for phones also crashes at the start on devices with an Intel or AMD processor, such as a PC emulator, because React Native looks for the libraries of the wrong processor there.
 - **Target SDK 37:** apps that target Android 17 need permission to use the local network. `src/lib/permissions.ts` already asks for it, but that has not been tried on an Android 17 phone.

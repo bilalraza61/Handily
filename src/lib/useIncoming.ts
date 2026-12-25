@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { errorCode, MAY_NOT_SAVE } from '@/lib/errors';
 import { addReceived } from '@/lib/history';
-import { askForLocalNetwork, askToSaveFiles } from '@/lib/permissions';
+import { askForLocalNetwork, askToNotify, askToSaveFiles } from '@/lib/permissions';
 
 type IncomingState =
   | { step: 'connecting' }
@@ -51,6 +51,7 @@ export function useIncoming(address: Address) {
 
   const receive = useCallback(async (transfer: IncomingTransfer) => {
     if (!(await askToSaveFiles())) return setIncoming({ step: 'failed', transfer, error: MAY_NOT_SAVE });
+    await askToNotify();
     setProgress((last) => ({ ...last, isConnected: true }));
     setIncoming({ step: 'receiving', transfer });
     try {

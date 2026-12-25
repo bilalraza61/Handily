@@ -1,6 +1,7 @@
 import { PermissionsAndroid, Platform, type Permission } from 'react-native';
 
 const ANDROID_10 = 29;
+const ANDROID_13 = 33;
 const ANDROID_17 = 37;
 const LOCAL_NETWORK = 'android.permission.ACCESS_LOCAL_NETWORK' as Permission;
 
@@ -16,6 +17,19 @@ export async function askForLocalNetwork(): Promise<void> {
     await PermissionsAndroid.request(LOCAL_NETWORK);
   } catch (error) {
     console.warn('Could not ask for access to the local network', error);
+  }
+}
+
+/**
+ * From Android 13 on, the notification of a running transfer only shows if people allow it. Android stops asking after
+ * two refusals. Transfers work without it, so nothing depends on the answer.
+ */
+export async function askToNotify(): Promise<void> {
+  if (Platform.OS !== 'android' || Platform.Version < ANDROID_13) return;
+  try {
+    await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+  } catch (error) {
+    console.warn('Could not ask to show notifications', error);
   }
 }
 

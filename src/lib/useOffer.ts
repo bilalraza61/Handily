@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { errorCode } from '@/lib/errors';
 import { transferProgress } from '@/lib/format';
 import { saveSent } from '@/lib/history';
-import { askForLocalNetwork } from '@/lib/permissions';
+import { askForLocalNetwork, askToNotify } from '@/lib/permissions';
 
 const NETWORK_CHECK_MS = 3000;
 
@@ -48,6 +48,7 @@ export function useOffer(files: LocalFile[]) {
 
     const start = async () => {
       await askForLocalNetwork();
+      await askToNotify();
       if (!isOpen) return;
       try {
         const address = await HandilyTransfer.startOffer(files.map(({ uri }) => uri));

@@ -125,6 +125,22 @@ describe('sending', () => {
     expect(mockNative.stopOffer).not.toHaveBeenCalled();
   });
 
+  it('asks to show notifications before it shows the code', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    jest.spyOn(Platform, 'Version', 'get').mockReturnValue(33);
+    let answer = (_: 'denied') => {};
+    const request = jest
+      .spyOn(PermissionsAndroid, 'request')
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await pickPhotos();
+    await press('Show code');
+    await waitFor(() => expect(request).toHaveBeenCalledWith('android.permission.POST_NOTIFICATIONS'));
+    expect(mockNative.startOffer).not.toHaveBeenCalled();
+
+    await act(async () => answer('denied'));
+    expect(await screen.findByLabelText('QR code for the other phone')).toBeOnTheScreen();
+  });
+
   it('shows the code again when the other phone disconnects', async () => {
     await offerPhotos();
     await emit('onReceiverUpdate', receiver({ sentBytes: 1 }));
@@ -334,6 +350,23 @@ describe('receiving', () => {
     await press('Try again');
     await waitFor(() => expect(mockNative.receiveFiles).toHaveBeenCalledTimes(2));
     expect(mockNative.openTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks to show notifications from Android 13 on, and transfers without them too', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const version = jest.spyOn(Platform, 'Version', 'get').mockReturnValue(32);
+    const request = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('denied');
+    mockNative.receiveFiles.mockRejectedValue(failure('ERR_CONNECTION_LOST'));
+    await open(`/receive/${code}`);
+    await screen.findByText(/wants to send you/);
+    await press('Save 2 files');
+    await waitFor(() => expect(mockNative.receiveFiles).toHaveBeenCalledTimes(1));
+    expect(request).not.toHaveBeenCalled();
+
+    version.mockReturnValue(33);
+    await press('Try again');
+    await waitFor(() => expect(mockNative.receiveFiles).toHaveBeenCalledTimes(2));
+    expect(request.mock.calls).toEqual([['android.permission.POST_NOTIFICATIONS']]);
   });
 
   it('asks for permission to save where Android 9 and older need it', async () => {
