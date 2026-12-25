@@ -2,6 +2,13 @@
 
 Hand files to the phone next to you. Pick them, show a code, and the other phone scans it. The files go straight from one phone to the other over Wi-Fi, without an account, a cloud or an internet connection.
 
+<p>
+  <img src="docs/home.png" width="200" alt="Home screen with one half to receive and one to send" />
+  <img src="docs/code.png" width="200" alt="QR code and typed code on the sending phone" />
+  <img src="docs/receiving.png" width="200" alt="The screen of the receiving phone filling up" />
+  <img src="docs/saved.png" width="200" alt="List of saved files" />
+</p>
+
 ## What it does
 
 - Sends any number of files of any type and size, in their original quality.
@@ -34,6 +41,8 @@ cd android
 ```
 
 The APK ends up in `android/app/build/outputs/apk/release`. It is signed with the debug key, which is fine for your own phones but not for Google Play.
+
+The APK works on phones with 32-bit and 64-bit processors and takes up about 52 MB. For a single kind of phone it can be smaller: `-PreactNativeArchitectures=armeabi-v7a` makes one of 27 MB for cheap and older phones, which mostly run 32-bit versions of Android. An emulator on a PC needs `x86_64` there.
 
 ## Tests
 
