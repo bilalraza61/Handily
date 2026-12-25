@@ -143,10 +143,10 @@ class HandilyTransferModule : Module() {
     return mapOf("hosts" to hosts, "port" to listener.socket.localPort, "token" to token)
   }
 
-  private fun reportExpiredCode() {
+  private fun reportExpiredCode(mayFinish: Boolean) {
     // The offer has closed itself unless a phone may still need it.
     if (offer?.closed == true && incoming == null) TransferService.stop(context)
-    sendEvent("onCodeExpired")
+    sendEvent("onCodeExpired", mapOf("mayFinish" to mayFinish))
   }
 
   private fun stopOffer() {

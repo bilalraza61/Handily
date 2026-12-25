@@ -10,7 +10,8 @@ const NETWORK_CHECK_MS = 3000;
 type OfferState =
   | { status: 'starting' }
   | { status: 'ready'; address: Address }
-  | { status: 'expired' }
+  /** Phones that used the code in time can still come back if `mayFinish` is true. */
+  | { status: 'expired'; mayFinish: boolean }
   | { status: 'failed'; error: unknown };
 
 /** Offers the files until the code expires or the screen that uses this closes. */
@@ -32,7 +33,9 @@ export function useOffer(files: LocalFile[]) {
       }
     });
 
-    const expiry = HandilyTransfer.addListener('onCodeExpired', () => setOffer({ status: 'expired' }));
+    const expiry = HandilyTransfer.addListener('onCodeExpired', ({ mayFinish }) =>
+      setOffer({ status: 'expired', mayFinish }),
+    );
 
     const start = async () => {
       await askForLocalNetwork();
@@ -56,6 +59,7 @@ export function useOffer(files: LocalFile[]) {
 
   const retry = useCallback(() => {
     setOffer({ status: 'starting' });
+    setReceivers([]); // They would need the new code.
     setAttempt((count) => count + 1);
   }, []);
 

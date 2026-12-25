@@ -12,7 +12,7 @@ import { ProblemView } from '@/components/ProblemView';
 import { TopBar } from '@/components/TopBar';
 import { TransferView } from '@/components/TransferView';
 import { encodeAddress, groupCode, toLink } from '@/lib/code';
-import { CODE_EXPIRED, describeProblem } from '@/lib/errors';
+import { CODE_EXPIRED, describeProblem, type Problem } from '@/lib/errors';
 import { formatFiles, totalBytes, transferProgress } from '@/lib/format';
 import { useOutbox } from '@/lib/outbox';
 import { useOffer } from '@/lib/useOffer';
@@ -35,6 +35,8 @@ export default function Offer() {
   const current = receivers.filter((receiver) => !past.includes(receiver));
   const active = current.filter(({ state }) => state === 'receiving');
   const finished = current.filter(({ state }) => state === 'done');
+  const looking = current.find(({ state }) => state === 'looking');
+  const stopped = current.find(({ state }) => state === 'stopped');
 
   useStopConfirmation(active.length > 0, {
     title: 'Stop sending?',
@@ -94,17 +96,19 @@ export default function Offer() {
     );
   }
 
-  // Phones that used the code in time can still receive, and then the progress above takes over.
   if (offer.status === 'expired') {
-    return <ProblemView palette={palette} problem={describeProblem(CODE_EXPIRED)} onRetry={retry} />;
+    // Once this phone comes back, the progress above takes over again.
+    const awaited = offer.mayFinish ? (stopped ?? looking) : undefined;
+    const problem = awaited ? describeWait(awaited) : describeProblem(CODE_EXPIRED);
+    return <ProblemView palette={palette} problem={problem} onRetry={retry} />;
   }
 
   return (
     <Code
       address={offer.status === 'ready' ? offer.address : null}
       files={files}
-      looking={current.find(({ state }) => state === 'looking')}
-      stopped={current.find(({ state }) => state === 'stopped')}
+      looking={looking}
+      stopped={stopped}
     />
   );
 }
@@ -159,6 +163,23 @@ function Code({ address, files, looking, stopped }: CodeProps) {
       </ScrollView>
     </View>
   );
+}
+
+/** For a phone that used the code before it expired. A new code would only make it start over. */
+function describeWait({ name, state }: Receiver): Problem {
+  return state === 'stopped'
+    ? {
+        title: `${name} disconnected`,
+        advice: 'Tap Try again on that phone, and it carries on where it stopped. Until then, keep this screen open.',
+        next: 'retry',
+        retryButton: { label: 'Start over with a new code', kind: 'quiet' },
+      }
+    : {
+        title: `${name} found your files`,
+        advice: 'Tap Save on that phone to start. Until then, keep this screen open.',
+        next: 'retry',
+        retryButton: { label: 'Make a new code', kind: 'quiet' },
+      };
 }
 
 function progressOf(receiver: Receiver, files: LocalFile[]): number {

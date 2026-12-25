@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
-import { Alert, SectionList, StyleSheet, View } from 'react-native';
+import { Alert, Linking, SectionList, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/AppText';
@@ -12,6 +12,8 @@ import { formatTime } from '@/lib/format';
 import { clearHistory, loadHistory, type HistoryEntry } from '@/lib/history';
 import { openFile } from '@/lib/openFile';
 import { GUTTER, usePalette } from '@/theme';
+
+const PRIVACY_POLICY = 'https://github.com/bilalraza61/Handily/blob/master/PRIVACY.md';
 
 export default function History() {
   const palette = usePalette();
@@ -63,9 +65,17 @@ export default function History() {
           <FileRow file={{ ...file, uri }} palette={palette} onPress={uri === null ? undefined : () => openFile(uri)} />
         )}
         ListFooterComponent={
-          entries && entries.length > 0 ? (
-            <View style={styles.clear}>
-              <Button label="Clear history" kind="quiet" palette={palette} onPress={confirmClear} />
+          entries ? (
+            <View style={styles.actions}>
+              {entries.length > 0 && (
+                <Button label="Clear history" kind="quiet" palette={palette} onPress={confirmClear} />
+              )}
+              <Button
+                label="Privacy policy"
+                kind="quiet"
+                palette={palette}
+                onPress={() => Linking.openURL(PRIVACY_POLICY)}
+              />
             </View>
           ) : undefined
         }
@@ -80,5 +90,5 @@ const styles = StyleSheet.create({
   title: { marginTop: 8, marginBottom: 8 },
   entry: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, marginTop: 24 },
   peer: { flex: 1 },
-  clear: { alignItems: 'flex-start', marginLeft: -24, marginTop: 24 },
+  actions: { alignItems: 'flex-start', marginLeft: -24, marginTop: 24 },
 });

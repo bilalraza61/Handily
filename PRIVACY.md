@@ -1,0 +1,34 @@
+# Handily: File Share privacy policy
+
+In effect since 26 December 2026.
+
+This policy is about the Android app Handily: File Share. Its developer is [bilalraza61 on GitHub](https://github.com/bilalraza61), who doesn't receive any information from the app. Handily has no accounts, no ads, no analytics and no servers.
+
+## What the app uses, and why
+
+- **The files you choose to send.** They go straight from your phone to the phones that use your code, over your Wi-Fi or hotspot. The connection is encrypted. Before anything is sent, both phones prove that they know the code. Handily only reads files that you pick, or that you share to it from another app.
+- **Your phone's name.** The other phone in a transfer sees it, so that people know who they are sending to or receiving from.
+- **The camera.** It is only used to scan the code on the other phone. Handily doesn't save or send pictures from the camera. You can type the code instead.
+- **Your phone's address on the local network.** It is part of the code, because the other phone needs it to connect.
+- **Storage, on Android 9 and older.** Handily asks for it the first time you save files you received.
+
+## Who else gets this information
+
+Only the phones that use the code you show them. Anyone who sees the code can receive your files while it works, so only show it to people who may have them. Handily gives nothing to the developer, advertisers or other companies.
+
+## What stays on your phone, and how to delete it
+
+- **Files you received** are saved in the folder Download/Handily. They stay there until you delete them, even if you remove the app.
+- **The history** lists the names of the files, the other phone and the time of each transfer. It is only stored on your phone and isn't part of Android's backups. To delete it, open History and tap **Clear history**, or remove the app.
+
+Files you sent are stored on the other phone. Only the person who has that phone can delete them there.
+
+## Children
+
+Handily doesn't collect information from anyone, including children.
+
+## Changes and questions
+
+If this policy changes, the new version appears on this page with a new date. Every earlier version stays visible in [its history](https://github.com/bilalraza61/Handily/commits/master/PRIVACY.md).
+
+If you have a question about privacy, [open an issue](https://github.com/bilalraza61/Handily/issues). Issues are public, so please don't include private information.

@@ -41,7 +41,7 @@ internal data class ReceiverUpdate(
  *
  * The code expires after [codeLifetimeMs] on [clock], which has to go on while the phone sleeps. Phones that used it
  * in time may still finish, even if their connection drops. After [MAX_WRONG_CODES] it stops working at once, also
- * for them. [onCodeExpired] hears about both.
+ * for them. [onCodeExpired] hears about both, and whether phones that used the code may still finish.
  *
  * [certificate] has to be the one [serverSocket] presents, because the proofs are tied to it.
  */
@@ -54,7 +54,7 @@ internal class OfferServer(
   private val stallTimeoutMs: Long = 20_000,
   private val codeLifetimeMs: Long = 10 * 60_000,
   private val clock: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
-  private val onCodeExpired: () -> Unit = {},
+  private val onCodeExpired: (mayFinish: Boolean) -> Unit = {},
   private val onUpdate: (ReceiverUpdate) -> Unit,
 ) : Closeable {
   private val sessions = ConcurrentHashMap.newKeySet<Session>()
@@ -67,7 +67,9 @@ internal class OfferServer(
   /** The ids of phones that have proven that they know the code. */
   private val knownReceivers = mutableSetOf<String>()
   private var wrongCodes = 0
-  private var expiryIsKnown = false
+
+  /** What [onCodeExpired] heard last. Null while the code works. */
+  private var reportedMayFinish: Boolean? = null
 
   @Volatile
   var closed = false
@@ -135,14 +137,17 @@ internal class OfferServer(
 
   /** Runs on the watchdog. */
   private fun expire() {
-    val isUnused = synchronized(this) {
-      if (expiryIsKnown) return
-      expiryIsKnown = true
-      knownReceivers.isEmpty()
+    val isUnused: Boolean
+    val mayFinish: Boolean
+    synchronized(this) {
+      isUnused = knownReceivers.isEmpty()
+      mayFinish = !isUnused && wrongCodes < MAX_WRONG_CODES
+      if (mayFinish == reportedMayFinish) return
+      reportedMayFinish = mayFinish
     }
     if (closed) return
     if (isUnused) close()
-    onCodeExpired()
+    onCodeExpired(mayFinish)
   }
 
   private inner class Session(val socket: Socket) {
@@ -266,8 +271,8 @@ internal class OfferServer(
   internal companion object {
     private const val MAX_SESSIONS = 8
 
-    /** Out of 67 million codes, so guessing right has a chance of 1 in 3 million. */
-    const val MAX_WRONG_CODES = 20
+    /** Out of 67 million codes, so guessing right has a chance of 1 in 13 million. */
+    const val MAX_WRONG_CODES = 5
     private const val MAX_ID_LENGTH = 40
   }
 }

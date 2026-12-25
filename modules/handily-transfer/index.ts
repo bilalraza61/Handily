@@ -42,9 +42,10 @@ type Events = {
   onReceiverUpdate(receiver: Receiver): void;
   /**
    * The code stopped working for phones that have not used it yet, because 10 minutes have passed or because
-   * someone tried too many wrong ones.
+   * someone tried too many wrong ones. `mayFinish` tells whether phones that did use it can still come back. That can
+   * change to false later on.
    */
-  onCodeExpired(): void;
+  onCodeExpired(event: { mayFinish: boolean }): void;
   onReceiveProgress(progress: ReceiveProgress): void;
   /** Another app shared files while this one was already running. Fetch them with `takeSharedFiles`. */
   onFilesShared(): void;

@@ -22,7 +22,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
@@ -38,7 +37,7 @@ class TransferTest {
   private val discarded = mutableListOf<String>()
   private val open = mutableListOf<Closeable>()
   private var connection: Socket? = null
-  private val expired = Semaphore(0)
+  private val expiries = LinkedBlockingQueue<Boolean>()
 
   @Volatile
   private var now = 0L
@@ -125,15 +124,34 @@ class TransferTest {
   }
 
   @Test
-  fun `a phone that used the code in time can finish after it has expired`() {
+  fun `a phone that used the code in time can start after it has expired`() {
     val bytes = Random(5).nextBytes(100_000)
     val receiver = receiver(offer(listOf(file("a.bin", bytes)), stallTimeoutMs = 400))
     receiver.open()
 
     now += CODE_LIFETIME_MS
-    assertTrue(expired.tryAcquire(10, TimeUnit.SECONDS))
+    assertExpired(mayFinish = true)
     receiver.receive()
     assertArrayEquals(bytes, saved["a.bin"])
+  }
+
+  @Test
+  fun `a transfer that stopped can carry on after the code has expired`() {
+    val bytes = Random(6).nextBytes(2_000_000)
+    var writtenAgain = 0
+    val receiver = receiver(offer(listOf(file("film.mp4", bytes)), stallTimeoutMs = 400)) { _, count ->
+      if (now > 0) writtenAgain++ else if (count > 1_400_000) connection!!.close()
+    }
+    receiver.open()
+    assertFailure(Failure.CONNECTION_LOST) { receiver.receive() }
+    awaitUpdate(ReceiverState.STOPPED)
+
+    now += CODE_LIFETIME_MS
+    assertExpired(mayFinish = true)
+    receiver.receive()
+    assertArrayEquals(bytes, saved["film.mp4"])
+    assertTrue("Only the rest may be sent again, not $writtenAgain chunks", writtenAgain <= 600_000 / Wire.CHUNK_BYTES + 1)
+    awaitUpdate(ReceiverState.DONE)
   }
 
   @Test
@@ -141,9 +159,9 @@ class TransferTest {
     val port = offer(listOf(file("a.bin", ByteArray(10))), stallTimeoutMs = 400)
     now += CODE_LIFETIME_MS
 
-    assertTrue(expired.tryAcquire(10, TimeUnit.SECONDS))
+    assertExpired(mayFinish = false)
     assertThrows(IOException::class.java) { connect(port) }
-    assertFalse(expired.tryAcquire(300, TimeUnit.MILLISECONDS))
+    assertNull(expiries.poll(300, TimeUnit.MILLISECONDS))
   }
 
   @Test
@@ -154,11 +172,23 @@ class TransferTest {
     val wrong = CodeKey(TOKEN + 1).apply { prepare() }
     repeat(OfferServer.MAX_WRONG_CODES - 1) { assertFailure(Failure.WRONG_CODE) { receiver(port, wrong).open() } }
     receiver.open()
-    assertFalse(expired.tryAcquire())
+    assertNull(expiries.poll())
 
     assertFailure(Failure.WRONG_CODE) { receiver(port, wrong).open() }
-    assertTrue(expired.tryAcquire(10, TimeUnit.SECONDS))
+    assertExpired(mayFinish = false)
     assertFailure(Failure.WRONG_CODE) { receiver.open() }
+  }
+
+  @Test
+  fun `says so when wrong codes stop a phone that could have finished after the code expired`() {
+    val port = offer(listOf(file("a.bin", ByteArray(10))), stallTimeoutMs = 400)
+    receiver(port).open()
+    now += CODE_LIFETIME_MS
+    assertExpired(mayFinish = true)
+
+    val wrong = CodeKey(TOKEN + 1).apply { prepare() }
+    repeat(OfferServer.MAX_WRONG_CODES) { assertFailure(Failure.WRONG_CODE) { receiver(port, wrong).open() } }
+    assertExpired(mayFinish = false)
   }
 
   @Test
@@ -382,7 +412,7 @@ class TransferTest {
     val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     open += OfferServer(
       socket, certificate, codeKey, "Pixel 7", files, stallTimeoutMs, CODE_LIFETIME_MS, { now },
-      onCodeExpired = expired::release, onUpdate = updates::add,
+      onCodeExpired = expiries::add, onUpdate = updates::add,
     ).apply { start() }
     return socket.localPort
   }
@@ -423,6 +453,8 @@ class TransferTest {
     }
     return server.localPort
   }
+
+  private fun assertExpired(mayFinish: Boolean) = assertEquals(mayFinish, expiries.poll(10, TimeUnit.SECONDS))
 
   private fun awaitUpdate(state: ReceiverState): ReceiverUpdate {
     while (true) {

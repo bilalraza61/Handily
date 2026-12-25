@@ -129,7 +129,7 @@ describe('sending', () => {
 
   it('takes an expired code off the screen and makes a new one', async () => {
     await offerPhotos();
-    await emit('onCodeExpired');
+    await emit('onCodeExpired', { mayFinish: false });
     expect(screen.getByText('This code has expired')).toBeOnTheScreen();
     expect(screen.queryByLabelText('QR code for the other phone')).not.toBeOnTheScreen();
 
@@ -141,13 +141,45 @@ describe('sending', () => {
   it('lets a transfer finish when the code expires in the middle of it', async () => {
     await offerPhotos();
     await emit('onReceiverUpdate', receiver({ sentBytes: 1 }));
-    await emit('onCodeExpired');
+    await emit('onCodeExpired', { mayFinish: true });
     expect(screen.getByRole('progressbar', { name: 'Sending to Galaxy A52' })).toBeOnTheScreen();
     expect(mockNative.stopOffer).not.toHaveBeenCalled();
 
     await emit('onReceiverUpdate', receiver({ state: 'done', sentBytes: 4_000_000, sentFiles: 2 }));
     await press('Send to another phone');
     expect(screen.getByRole('button', { name: 'Make a new code' })).toBeOnTheScreen();
+  });
+
+  it('keeps waiting for a phone that disconnected after the code has expired', async () => {
+    await offerPhotos();
+    await emit('onReceiverUpdate', receiver({ sentBytes: 2_800_000, sentFiles: 1 }));
+    await emit('onCodeExpired', { mayFinish: true });
+    await emit('onReceiverUpdate', receiver({ state: 'stopped', sentBytes: 2_800_000, sentFiles: 1 }));
+    expect(screen.getByText('Galaxy A52 disconnected')).toBeOnTheScreen();
+    expect(screen.getByText(/^Tap Try again on that phone/)).toBeOnTheScreen();
+    expect(screen.queryByText('This code has expired')).not.toBeOnTheScreen();
+
+    await emit('onReceiverUpdate', receiver({ sentBytes: 2_800_000, sentFiles: 1 }));
+    expect(screen.getByRole('progressbar', { name: 'Sending to Galaxy A52' })).toHaveAccessibilityValue({ now: 70 });
+
+    await emit('onReceiverUpdate', receiver({ state: 'stopped', sentBytes: 2_800_000, sentFiles: 1 }));
+    await press('Start over with a new code');
+    expect(await screen.findByLabelText('QR code for the other phone')).toBeOnTheScreen();
+    expect(screen.queryByText(/disconnected/)).not.toBeOnTheScreen();
+  });
+
+  it('gives up on a phone that disconnected once wrong codes have stopped the code', async () => {
+    await offerPhotos();
+    await emit('onReceiverUpdate', receiver({ state: 'stopped', sentBytes: 1 }));
+    await emit('onCodeExpired', { mayFinish: false });
+    expect(screen.getByText('This code has expired')).toBeOnTheScreen();
+  });
+
+  it('still lets a phone save that found the files before the code expired', async () => {
+    await offerPhotos();
+    await emit('onReceiverUpdate', receiver({ state: 'looking' }));
+    await emit('onCodeExpired', { mayFinish: true });
+    expect(screen.getByText('Galaxy A52 found your files')).toBeOnTheScreen();
   });
 
   it('adds files to the ones that were chosen before', async () => {
@@ -342,5 +374,14 @@ describe('receiving', () => {
 
     await fireEvent.changeText(screen.getByLabelText('Code'), code.toLowerCase());
     await waitFor(() => expect(router.getPathname()).toBe(`/receive/${code}`));
+  });
+});
+
+describe('history', () => {
+  it('links to the privacy policy, which Google Play asks for', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await open('/history');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Privacy policy' }));
+    expect(openURL).toHaveBeenCalledWith('https://github.com/bilalraza61/Handily/blob/master/PRIVACY.md');
   });
 });

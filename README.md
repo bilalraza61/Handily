@@ -4,9 +4,9 @@ Hand files to the phone next to you. Pick them, show a code, and the other phone
 
 ## Download
 
-**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.0.0/Handily.apk)** (26 MB, for Android 7.0 or newer)
+**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.1.0/Handily.apk)** (26 MB, for Android 7.0 or newer)
 
-Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.0.0) has every step and says what has been tested so far.
+Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.1.0) has every step and says what has been tested so far.
 
 <p>
   <img src="docs/home.png" width="200" alt="Home screen with one half to receive and one to send" />
@@ -79,8 +79,8 @@ The sending phone opens a port and shows a code that holds its local address, th
 - The connection uses TLS 1.3 with a certificate made for that one transfer. If one of the phones is older than Android 10, it's TLS 1.2.
 - Both phones prove that they know the code before anything is shown or sent, using SPAKE2 ([RFC 9382](https://www.rfc-editor.org/rfc/rfc9382.html)). The proof is tied to the certificate, so someone on the same Wi-Fi can't sit between the phones. Nothing that the phones send can be used to work out the code.
 - Anyone who sees the code can receive the files while it works, so only show it to people who may have them. It stops working after 10 minutes, or as soon as you leave that screen. A phone that used the code in time can still finish.
-- After 20 wrong codes, the code stops working at once. The chance of guessing it by then is about 1 in 3 million.
-- The history of transfers stays on the phone and isn't part of Android's backups.
+- After 5 wrong codes, the code stops working at once. The chance of guessing it by then is about 1 in 13 million.
+- The history of transfers stays on the phone and isn't part of Android's backups. The [privacy policy](PRIVACY.md) lists everything the app uses.
 - Received files can only end up in `Downloads/Handily`, whatever name the other phone gives them.
 
 ## Good to know when you change things

@@ -5,8 +5,8 @@ export type Problem = {
   advice: string;
   /** What helps next: trying the same thing once more, or getting a new code. */
   next: 'retry' | 'new-code';
-  /** What to call trying again. */
-  retryLabel?: string;
+  /** For when trying again needs another name, or is not the best way forward. */
+  retryButton?: { label: string; kind?: 'quiet' };
   /** Whether something in the settings of this app may have to change first. */
   settings?: boolean;
 };
@@ -33,7 +33,7 @@ const PROBLEMS: Partial<Record<ProblemCode, Problem>> = {
   },
   ERR_WRONG_CODE: {
     title: 'This code no longer works',
-    advice: 'The other phone has a new code now. Scan that one instead.',
+    advice: 'Scan the code that the other phone shows now. If it shows none, make a new one there.',
     next: 'new-code',
   },
   ERR_DIFFERENT_VERSION: {
@@ -60,9 +60,9 @@ const PROBLEMS: Partial<Record<ProblemCode, Problem>> = {
   },
   ERR_CODE_EXPIRED: {
     title: 'This code has expired',
-    advice: 'To keep your files safe, a code works for 10 minutes. After many wrong tries it stops even sooner.',
+    advice: 'To keep your files safe, a code works for 10 minutes. After 5 wrong tries it stops even sooner.',
     next: 'retry',
-    retryLabel: 'Make a new code',
+    retryButton: { label: 'Make a new code' },
   },
 };
 
