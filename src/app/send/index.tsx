@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
-import { FileRow } from '@/components/FileRow';
+import { AddRow, FileRow } from '@/components/FileRow';
 import { Glyph } from '@/components/Glyph';
 import { TopBar } from '@/components/TopBar';
 import { Wave, WAVE_HEIGHT } from '@/components/Vessel';
@@ -34,10 +34,10 @@ export default function ChooseFiles() {
   };
 
   const sources = (
-    <View style={styles.sources}>
-      <Button label="Photos and videos" kind="quiet" palette={palette} onPress={() => pick(PHOTOS_AND_VIDEOS)} />
-      <Button label="Other files" kind="quiet" palette={palette} onPress={() => pick('*/*')} />
-    </View>
+    <>
+      <AddRow label="Photos and videos" palette={palette} onPress={() => pick(PHOTOS_AND_VIDEOS)} />
+      <AddRow label="Other files" palette={palette} onPress={() => pick('*/*')} />
+    </>
   );
 
   return (
@@ -91,7 +91,6 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   list: { paddingHorizontal: GUTTER, paddingBottom: 24 },
   title: { marginTop: 8, marginBottom: 16 },
-  sources: { marginTop: 16, alignItems: 'flex-start', marginLeft: -24 },
   remove: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -15 },
   pressed: { opacity: 0.5 },
   surface: { height: WAVE_HEIGHT, marginBottom: -1, overflow: 'hidden' },

@@ -18,22 +18,25 @@ export function ProblemView({ problem, palette, onRetry }: Props) {
     <View style={[styles.screen, { backgroundColor: palette.background, paddingBottom: bottom + 24 }]}>
       <StatusBar style={palette.isDark ? 'light' : 'dark'} />
       <TopBar palette={palette} />
-      <View style={styles.text} accessibilityLiveRegion="polite">
-        <AppText variant="title" color={palette.text} accessibilityRole="header">
-          {problem.title}
-        </AppText>
-        <AppText color={palette.muted}>{problem.advice}</AppText>
+      <View style={styles.content}>
+        <View style={styles.text} accessibilityLiveRegion="polite">
+          <AppText variant="title" color={palette.text} accessibilityRole="header">
+            {problem.title}
+          </AppText>
+          <AppText color={palette.muted}>{problem.advice}</AppText>
+        </View>
+        {problem.next === 'retry' ? (
+          <Button label="Try again" palette={palette} onPress={onRetry} />
+        ) : (
+          <Button label="Scan a new code" palette={palette} onPress={() => router.dismissTo('/receive')} />
+        )}
       </View>
-      {problem.next === 'retry' ? (
-        <Button label="Try again" palette={palette} onPress={onRetry} />
-      ) : (
-        <Button label="Scan a new code" palette={palette} onPress={() => router.dismissTo('/receive')} />
-      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, paddingHorizontal: GUTTER },
-  text: { flex: 1, justifyContent: 'flex-end', gap: 12, marginBottom: 32 },
+  screen: { flex: 1 },
+  content: { flex: 1, paddingHorizontal: GUTTER, gap: 8 },
+  text: { flex: 1, justifyContent: 'flex-end', gap: 12, marginBottom: 24 },
 });

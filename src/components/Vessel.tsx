@@ -6,6 +6,8 @@ import { filled, usePalette, type Palette } from '@/theme';
 
 const WAVE_LENGTH = 220;
 const WAVE_HEIGHT = 14;
+/** How far the wave rises above its dips. The rest of the height keeps the dips clear of the overlap below them. */
+const WAVE_RISE = WAVE_HEIGHT - 2;
 
 type Props = {
   /** How full the screen is, from 0 to 1. */
@@ -82,11 +84,11 @@ export function Wave({ width, isMoving = false }: { width: number; isMoving?: bo
 
   const count = Math.ceil(width / WAVE_LENGTH) + 1;
   const quarter = WAVE_LENGTH / 4;
-  const wave = `c${quarter} 0 ${quarter} ${-WAVE_HEIGHT} ${2 * quarter} ${-WAVE_HEIGHT}s${quarter} ${WAVE_HEIGHT} ${2 * quarter} ${WAVE_HEIGHT}`;
+  const wave = `c${quarter} 0 ${quarter} ${-WAVE_RISE} ${2 * quarter} ${-WAVE_RISE}s${quarter} ${WAVE_RISE} ${2 * quarter} ${WAVE_RISE}`;
   return (
     <Animated.View style={{ transform: [{ translateX: shift }] }}>
       <Svg width={count * WAVE_LENGTH} height={WAVE_HEIGHT}>
-        <Path d={`M0 ${WAVE_HEIGHT}${wave.repeat(count)}Z`} fill={filled.background} />
+        <Path d={`M0 ${WAVE_RISE}${wave.repeat(count)}V${WAVE_HEIGHT}H0Z`} fill={filled.background} />
       </Svg>
     </Animated.View>
   );

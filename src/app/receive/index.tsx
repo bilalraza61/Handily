@@ -66,7 +66,7 @@ function Finder() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const screenHeight = height + insets.top + insets.bottom;
-  const side = Math.min(width - 2 * 48, height * 0.42);
+  const side = Math.min(width - 2 * 48, height * 0.36);
   const x = (width - side) / 2;
   const y = insets.top + 72;
   const r = 28;
@@ -87,14 +87,21 @@ function CameraRequest({ onAllow }: { onAllow: () => void }) {
     <View style={[styles.request, { backgroundColor: palette.background, paddingBottom: bottom + 24 }]}>
       <StatusBar style={palette.isDark ? 'light' : 'dark'} />
       <TopBar palette={palette} />
-      <View style={styles.requestText}>
-        <AppText variant="title" color={palette.text} accessibilityRole="header">
-          Scan the code on the other phone
-        </AppText>
-        <AppText color={palette.muted}>Handily needs the camera for this and doesn’t record anything.</AppText>
+      <View style={styles.requestContent}>
+        <View style={styles.requestText}>
+          <AppText variant="title" color={palette.text} accessibilityRole="header">
+            Scan the code on the other phone
+          </AppText>
+          <AppText color={palette.muted}>Handily needs the camera for this and doesn’t record anything.</AppText>
+        </View>
+        <Button label="Allow camera" palette={palette} onPress={onAllow} />
+        <Button
+          label="Type the code instead"
+          kind="quiet"
+          palette={palette}
+          onPress={() => router.push('/receive/type')}
+        />
       </View>
-      <Button label="Allow camera" palette={palette} onPress={onAllow} />
-      <Button label="Type the code instead" kind="quiet" palette={palette} onPress={() => router.push('/receive/type')} />
     </View>
   );
 }
@@ -115,6 +122,7 @@ const styles = StyleSheet.create({
   camera: { flex: 1, backgroundColor: ON_CAMERA.background },
   instructions: { flex: 1, justifyContent: 'flex-end', paddingHorizontal: GUTTER },
   hint: { marginTop: 8, marginBottom: 24 },
-  request: { flex: 1, paddingHorizontal: GUTTER, gap: 8 },
+  request: { flex: 1 },
+  requestContent: { flex: 1, paddingHorizontal: GUTTER, gap: 8 },
   requestText: { flex: 1, justifyContent: 'flex-end', gap: 12, marginBottom: 24 },
 });

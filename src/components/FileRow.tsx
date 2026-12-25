@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
+import { Glyph } from '@/components/Glyph';
 import { formatBytes } from '@/lib/format';
 import type { Palette } from '@/theme';
 
@@ -16,27 +17,56 @@ type Props = {
 
 export function FileRow({ file, palette, note, onPress, action }: Props) {
   const detail = note ?? (file.size === null ? null : formatBytes(file.size));
+  const content = (
+    <>
+      <Preview file={file} palette={palette} />
+      <View style={styles.text}>
+        <AppText variant="strong" color={palette.text} numberOfLines={1} ellipsizeMode="middle">
+          {file.name}
+        </AppText>
+        {detail !== null && (
+          <AppText variant="small" color={palette.muted}>
+            {detail}
+          </AppText>
+        )}
+      </View>
+    </>
+  );
+  return (
+    <View style={[styles.row, { borderBottomColor: palette.line }]}>
+      {onPress ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="Opens the file"
+          onPress={onPress}
+          style={({ pressed }) => [styles.file, pressed && styles.pressed]}>
+          {content}
+        </Pressable>
+      ) : (
+        <View accessible style={styles.file}>
+          {content}
+        </View>
+      )}
+      {action}
+    </View>
+  );
+}
+
+/** Continues a list of files with a button for more of them. */
+export function AddRow({ label, palette, onPress }: { label: string; palette: Palette; onPress: () => void }) {
   return (
     <View style={[styles.row, { borderBottomColor: palette.line }]}>
       <Pressable
-        accessibilityRole={onPress && 'button'}
-        accessibilityHint={onPress && 'Opens the file'}
-        disabled={!onPress}
+        accessibilityRole="button"
         onPress={onPress}
         style={({ pressed }) => [styles.file, pressed && styles.pressed]}>
-        <Preview file={file} palette={palette} />
-        <View style={styles.text}>
-          <AppText variant="strong" color={palette.text} numberOfLines={1} ellipsizeMode="middle">
-            {file.name}
-          </AppText>
-          {detail !== null && (
-            <AppText variant="small" color={palette.muted}>
-              {detail}
-            </AppText>
-          )}
+        <View style={[styles.preview, { backgroundColor: palette.button }]}>
+          <Glyph name="plus" color={palette.buttonText} size={20} />
         </View>
+        <AppText variant="strong" color={palette.text} style={styles.text}>
+          {label}
+        </AppText>
       </Pressable>
-      {action}
     </View>
   );
 }
