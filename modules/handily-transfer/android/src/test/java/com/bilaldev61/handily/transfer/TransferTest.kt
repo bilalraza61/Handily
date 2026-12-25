@@ -16,6 +16,7 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetAddress
@@ -302,6 +303,18 @@ class TransferTest {
     try {
       assertEquals(listOf("a.jpg", "a (1).jpg", "a (2).jpg"), List(3) { reserveName(folder, "a.jpg").name })
       assertEquals(listOf("LICENSE", "LICENSE (1)"), List(2) { reserveName(folder, "LICENSE").name })
+    } finally {
+      folder.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `a file that is already there is never replaced, not even when Android claims that its name was free`() {
+    val folder = createTempDirectory().toFile()
+    try {
+      File(folder, "a.jpg").writeText("the first photo")
+      File(folder, "a (1).jpg").writeText("the second photo")
+      assertEquals("a (2).jpg", reserveName(folder, "a.jpg", create = { true }).name)
     } finally {
       folder.deleteRecursively()
     }

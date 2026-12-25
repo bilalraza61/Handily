@@ -222,10 +222,15 @@ internal class PhoneStorage(private val context: Context) {
   }
 }
 
-/** Takes the first name that is still free: `film.mp4`, `film (1).mp4`, `film (2).mp4` and so on. */
-internal fun reserveName(folder: File, name: String): File {
+/**
+ * Takes the first name that is still free: `film.mp4`, `film (1).mp4`, `film (2).mp4` and so on.
+ *
+ * Creating a file has to fail when it is already there. The shared storage of Android 7 breaks this rule for files it
+ * has not looked at for a while, and the new file would replace the old one. Asking for the file first prevents that.
+ */
+internal fun reserveName(folder: File, name: String, create: (File) -> Boolean = File::createNewFile): File {
   val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
   return generateSequence(0) { it + 1 }
     .map { File(folder, if (it == 0) name else "${name.take(dot)} ($it)${name.drop(dot)}") }
-    .first { it.createNewFile() }
+    .first { !it.exists() && create(it) }
 }
