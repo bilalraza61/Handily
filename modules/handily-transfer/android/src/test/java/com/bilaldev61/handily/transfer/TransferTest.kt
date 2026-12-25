@@ -219,6 +219,25 @@ class TransferTest {
   }
 
   @Test
+  fun `waits longer for the confirmation than for the next chunk`() {
+    val port = offer(listOf(file("a.bin", ByteArray(10))), stallTimeoutMs = 400)
+    val receiver = receiver(port, onWrite = { _, _ -> Thread.sleep(800) })
+
+    receiver.open()
+    receiver.receive()
+    awaitUpdate(ReceiverState.DONE)
+  }
+
+  @Test
+  fun `a confirmation that gets lost is no reason to report a failure`() {
+    val receiver = receiver(offer(listOf(file("a.bin", ByteArray(10))))) { _, _ -> connection!!.shutdownOutput() }
+    receiver.open()
+
+    assertEquals(listOf("saved:a.bin"), receiver.receive().map { it.uri })
+    awaitUpdate(ReceiverState.STOPPED)
+  }
+
+  @Test
   fun `refuses oversized and malformed greetings`() {
     val port = offer(listOf(file("a.bin", ByteArray(1))))
     val oversized = byteArrayOf(0x7F, -1, -1, -1)

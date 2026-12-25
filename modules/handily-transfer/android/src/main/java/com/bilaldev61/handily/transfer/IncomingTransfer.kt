@@ -2,6 +2,7 @@ package com.bilaldev61.handily.transfer
 
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -66,8 +67,12 @@ internal class IncomingTransfer(
     exchange(Wire.WANT_FILES) { input, output ->
       val buffer = ByteArray(Wire.CHUNK_BYTES)
       while (received.size < files.size) receiveFile(input, buffer)
-      output.writeInt(Wire.RECEIVED)
-      output.flush()
+      try {
+        output.writeInt(Wire.RECEIVED)
+        output.flush()
+      } catch (_: IOException) {
+        // Every file is here, whether the sender hears about it or not.
+      }
     }
     return received.toList()
   }
@@ -87,14 +92,12 @@ internal class IncomingTransfer(
     }
     socket = connection.socket
     try {
-      connection.socket.use {
-        if (stopped) throw TransferException(Failure.STOPPED)
-        val input = DataInputStream(BufferedInputStream(it.getInputStream(), Wire.CHUNK_BYTES))
-        val output = DataOutputStream(it.getOutputStream())
-        Wire.writeMessage(output, hello(want, connection.certificate))
-        readWelcome(input, connection.certificate)
-        body(input, output)
-      }
+      if (stopped) throw TransferException(Failure.STOPPED)
+      val input = DataInputStream(BufferedInputStream(connection.socket.getInputStream(), Wire.CHUNK_BYTES))
+      val output = DataOutputStream(BufferedOutputStream(connection.socket.getOutputStream()))
+      Wire.writeMessage(output, hello(want, connection.certificate))
+      readWelcome(input, connection.certificate)
+      body(input, output)
     } catch (e: IOException) {
       throw when {
         stopped -> TransferException(Failure.STOPPED, e)
@@ -103,6 +106,7 @@ internal class IncomingTransfer(
       }
     } finally {
       socket = null
+      connection.socket.closeQuietly()
     }
   }
 

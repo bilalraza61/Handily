@@ -3,6 +3,7 @@ package com.bilaldev61.handily.transfer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -92,13 +93,15 @@ internal class OfferServer(
    * This also gets rid of connections that never say hello.
    */
   private fun dropStalledSessions() {
-    val oldest = System.nanoTime() - TimeUnit.MILLISECONDS.toNanos(stallTimeoutMs)
-    sessions.filter { it.lastProgress - oldest < 0 }.forEach { it.socket.closeQuietly() }
+    val now = System.nanoTime()
+    sessions.filter { now - it.deadline > 0 }.forEach { it.socket.closeQuietly() }
   }
 
   private inner class Session(val socket: Socket) {
+    /** When to give up on this connection, on the clock of [System.nanoTime]. Every bit of progress moves it. */
     @Volatile
-    var lastProgress = System.nanoTime()
+    var deadline = after(stallTimeoutMs)
+      private set
 
     private var receiver: ReceiverUpdate? = null
 
@@ -109,7 +112,7 @@ internal class OfferServer(
         socket.tcpNoDelay = true
         serve(
           DataInputStream(BufferedInputStream(socket.getInputStream())),
-          DataOutputStream(socket.getOutputStream()),
+          DataOutputStream(BufferedOutputStream(socket.getOutputStream())),
         )
       } catch (e: Exception) {
         // Mostly lost connections. Whatever it is, one receiver must not take the app down with it.
@@ -144,6 +147,8 @@ internal class OfferServer(
 
       report(receiver.copy(state = ReceiverState.RECEIVING))
       sendFiles(output, firstFile, offset)
+      // The last megabytes may still be in the buffers of both phones, and on a slow Wi-Fi they need a while.
+      deadline = after(stallTimeoutMs * 3)
       if (input.readInt() != Wire.RECEIVED) throw EOFException()
       report(this.receiver!!.copy(state = ReceiverState.DONE))
     }
@@ -200,9 +205,11 @@ internal class OfferServer(
 
     private fun report(update: ReceiverUpdate) {
       receiver = update
-      lastProgress = System.nanoTime()
+      deadline = after(stallTimeoutMs)
       onUpdate(update)
     }
+
+    private fun after(milliseconds: Long) = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(milliseconds)
   }
 
   private companion object {

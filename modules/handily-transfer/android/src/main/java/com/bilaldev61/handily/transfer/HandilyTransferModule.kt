@@ -116,11 +116,11 @@ class HandilyTransferModule : Module() {
       deviceName = deviceName(),
       files = files.map { OfferedFile(it.name, it.size) { storage.open(it.uri) } },
     ) { update ->
-      TransferService.keepAwake(context)
       val now = SystemClock.elapsedRealtime()
       val isProgress = update.state == ReceiverState.RECEIVING && update.sentFiles < files.size
       if (isProgress && now - (throttle[update.id] ?: 0L) < EVENT_INTERVAL_MS) return@OfferServer
       throttle[update.id] = now
+      TransferService.keepAwake(context)
       sendEvent("onReceiverUpdate", update.toMap())
     }
     server.start()
@@ -143,10 +143,10 @@ class HandilyTransferModule : Module() {
       deviceName = deviceName(),
       createSink = storage::createDownload,
     ) { bytes, files ->
-      TransferService.keepAwake(context)
       val now = SystemClock.elapsedRealtime()
       if (now - lastEvent < EVENT_INTERVAL_MS) return@IncomingTransfer
       lastEvent = now
+      TransferService.keepAwake(context)
       sendEvent("onReceiveProgress", mapOf("receivedBytes" to bytes.toDouble(), "receivedFiles" to files))
     }
   }
@@ -235,6 +235,8 @@ class HandilyTransferModule : Module() {
   private companion object {
     /** 26 bits, which is what the code has room for. See `src/lib/code.ts`. */
     const val TOKENS = 1 shl 26
-    const val EVENT_INTERVAL_MS = 100L
+
+    /** Every event draws the progress anew, which is a lot of work for a cheap phone. */
+    const val EVENT_INTERVAL_MS = 250L
   }
 }
