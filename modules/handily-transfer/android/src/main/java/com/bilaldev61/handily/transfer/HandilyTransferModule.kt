@@ -165,6 +165,7 @@ class HandilyTransferModule : Module() {
 
   private fun open(transfer: IncomingTransfer): Map<String, Any> {
     transfer.open()
+    storage.deleteUnfinished() // Every earlier transfer is over by now.
     return mapOf(
       "senderName" to transfer.senderName,
       "files" to transfer.files.map { mapOf("name" to it.name, "size" to it.size?.toDouble()) },

@@ -1,5 +1,6 @@
 package com.bilaldev61.handily.transfer
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -17,7 +18,6 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
-import java.util.concurrent.TimeUnit
 
 internal class FileInfo(val uri: Uri, val name: String, val size: Long?)
 
@@ -32,6 +32,11 @@ internal class PhoneStorage(private val context: Context) {
     get() = StatFs(Environment.getExternalStorageDirectory().path).availableBytes
 
   private val receivedFiles = "${context.packageName}.received"
+
+  /** Up to Android 9 there is no collection of downloads, and apps write to the folder itself. */
+  @Suppress("DEPRECATION")
+  private val folder
+    get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER)
 
   /**
    * Other apps can hand over any uri through the share sheet. Only content uris of other apps are accepted, and
@@ -74,6 +79,36 @@ internal class PhoneStorage(private val context: Context) {
   }
 
   fun open(uri: Uri): InputStream = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+
+  /**
+   * Removes what is left of a transfer that ended together with the app, for example because the battery was empty.
+   * Nobody gets to see such a file, but it can be the reason why the next ones do not fit.
+   */
+  fun deleteUnfinished() {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        unfinishedInCollection().forEach { resolver.delete(it, null, null) }
+      } else {
+        folder.listFiles { file -> file.name.startsWith(UNFINISHED) }?.forEach(File::delete)
+      }
+    } catch (_: RuntimeException) {
+      // This only makes room, so it must never keep anyone from receiving files.
+    }
+  }
+
+  /** Android itself removes these after a week. It does not show us the ones of other apps. */
+  @RequiresApi(Build.VERSION_CODES.Q)
+  private fun unfinishedInCollection(): List<Uri> {
+    val downloads = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+    // What replaces this function needs Android 11.
+    @Suppress("DEPRECATION") val all = MediaStore.setIncludePending(downloads)
+    val isUnfinished = "${MediaStore.Downloads.IS_PENDING} = 1"
+    return resolver.query(all, arrayOf(MediaStore.Downloads._ID), isUnfinished, null, null)?.use { row ->
+      generateSequence { row.takeIf { it.moveToNext() }?.getLong(0) }
+        .map { ContentUris.withAppendedId(downloads, it) }
+        .toList()
+    }.orEmpty()
+  }
 
   /** The file stays hidden from other apps until it is complete. */
   fun createDownload(name: String): FileSink =
@@ -135,12 +170,8 @@ internal class PhoneStorage(private val context: Context) {
     }
   }
 
-  /** Up to Android 9 there is no collection of downloads, and apps write to the folder itself. */
-  @Suppress("DEPRECATION")
   private fun createInFolder(name: String): FileSink {
-    val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER)
     folder.mkdirs()
-    deleteAbandoned(folder)
     val unfinished = File.createTempFile(UNFINISHED, null, folder)
     val output = unfinished.outputStream()
 
@@ -164,13 +195,6 @@ internal class PhoneStorage(private val context: Context) {
         unfinished.delete()
       }
     }
-  }
-
-  /** Left behind when the phone ran out of battery in the middle of a transfer, for example. */
-  private fun deleteAbandoned(folder: File) {
-    val yesterday = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
-    folder.listFiles { file -> file.name.startsWith(UNFINISHED) && file.lastModified() < yesterday }
-      ?.forEach(File::delete)
   }
 
   /** Throws [FileNotFoundException] when the file has been deleted since it was received. */
