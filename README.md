@@ -1,4 +1,4 @@
-# Handily
+# Handily: File Share
 
 Hand files to the phone next to you. Pick them, show a code, and the other phone scans it. The files go straight from one phone to the other over Wi-Fi, without an account, a cloud or an internet connection.
 
