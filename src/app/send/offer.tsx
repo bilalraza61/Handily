@@ -109,7 +109,8 @@ type CodeProps = { address: Address | null; files: LocalFile[]; looking?: Receiv
 function Code({ address, files, looking, stopped }: CodeProps) {
   const { bottom } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const size = Math.min(width - 2 * GUTTER - 2 * QUIET_ZONE, height * 0.4);
+  // On the smallest phones, the code to type still has to fit below.
+  const size = Math.min(width - 2 * GUTTER - 2 * QUIET_ZONE, height * 0.34);
 
   return (
     <View style={[styles.screen, { backgroundColor: filled.background }]}>
@@ -117,10 +118,14 @@ function Code({ address, files, looking, stopped }: CodeProps) {
       <TopBar palette={filled} />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottom + 24 }]}>
         <AppText variant="title" color={filled.text} accessibilityRole="header">
-          Scan this with the other phone
+          Scan this code
         </AppText>
-        <AppText color={filled.muted} style={styles.hint}>
-          Open Handily there and tap Receive. Both phones need to be on the same Wi-Fi.
+        <AppText color={filled.text} accessibilityLiveRegion="polite" style={styles.hint}>
+          {looking
+            ? `${looking.name} found your files. Tap Save there to start.`
+            : stopped
+              ? `${stopped.name} disconnected. It can carry on by trying again.`
+              : 'On the other phone, open Handily and tap Receive.'}
         </AppText>
         <View style={[styles.tile, { minHeight: size + 2 * QUIET_ZONE }]}>
           {address !== null && (
@@ -142,13 +147,10 @@ function Code({ address, files, looking, stopped }: CodeProps) {
             </AppText>
           </>
         )}
-        <AppText variant="strong" color={filled.text} accessibilityLiveRegion="polite" style={styles.status}>
-          {looking
-            ? `${looking.name} found your files. Tap Save there to start.`
-            : stopped
-              ? `${stopped.name} disconnected. It can carry on by trying again.`
-              : formatFiles(files)}
+        <AppText variant="strong" color={filled.text} style={styles.files}>
+          {formatFiles(files)}
         </AppText>
+        <AppText color={filled.muted}>Both phones need to be on the same Wi-Fi.</AppText>
       </ScrollView>
     </View>
   );
@@ -177,9 +179,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 24,
     padding: QUIET_ZONE,
-    marginVertical: 20,
+    marginVertical: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  status: { marginTop: 20 },
+  files: { marginTop: 20 },
 });

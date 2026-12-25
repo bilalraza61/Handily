@@ -20,7 +20,7 @@ export default function ChooseFiles() {
   const router = useRouter();
   const palette = usePalette();
   const { bottom } = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const { files, add, remove } = useOutbox();
 
   const pick = async (types: string[]) => {
@@ -75,7 +75,7 @@ export default function ChooseFiles() {
             <Wave width={width} />
           </View>
           <View style={[styles.footer, { paddingBottom: bottom + 16 }]}>
-            <AppText variant="strong" color={filled.text}>
+            <AppText variant="strong" color={filled.text} style={[styles.count, { flexBasis: 100 * fontScale }]}>
               {formatFiles(files)}
             </AppText>
             <Button label="Show code" palette={filled} onPress={() => router.push('/send/offer')} />
@@ -96,9 +96,13 @@ const styles = StyleSheet.create({
   footer: {
     backgroundColor: filled.background,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    columnGap: 16,
+    rowGap: 8,
     paddingHorizontal: GUTTER,
     paddingTop: 10,
   },
+  // Takes a second line on a narrow screen. Only very large text moves the button below it.
+  count: { flexGrow: 1, flexShrink: 1 },
 });

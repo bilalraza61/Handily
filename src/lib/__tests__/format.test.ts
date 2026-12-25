@@ -11,13 +11,13 @@ describe('formatBytes', () => {
     [999_999, '1 MB'],
     [123_456_789, '123 MB'],
     [2_500_000_000, '2.5 GB'],
-  ])('%i is %s', (bytes, text) => expect(formatBytes(bytes)).toBe(text));
+  ])('%i is %s', (bytes, text) => expect(formatBytes(bytes)).toBe(text.replace(' ', '\u00A0')));
 });
 
 describe('files', () => {
   it('are counted and added up', () => {
-    expect(formatFiles([{ size: 1000 }])).toBe('1 file, 1 KB');
-    expect(formatFiles([{ size: 1000 }, { size: 2000 }])).toBe('2 files, 3 KB');
+    expect(formatFiles([{ size: 1000 }])).toBe('1 file, 1\u00A0KB');
+    expect(formatFiles([{ size: 1000 }, { size: 2000 }])).toBe('2 files, 3\u00A0KB');
   });
 
   it('have no total when the size of one is unknown', () => {

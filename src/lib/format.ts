@@ -14,7 +14,8 @@ export function formatBytes(bytes: number): string {
     unit++;
   }
   const digits = unit === 0 || value >= 100 ? 0 : value >= 10 ? 1 : 2;
-  return `${Number(value.toFixed(digits))} ${UNITS[unit]}`;
+  // Where the line is too short, the unit must not end up alone on the next one.
+  return `${Number(value.toFixed(digits))}\u00A0${UNITS[unit]}`;
 }
 
 export function formatCount(count: number): string {
