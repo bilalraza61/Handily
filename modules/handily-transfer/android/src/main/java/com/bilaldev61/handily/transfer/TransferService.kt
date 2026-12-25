@@ -1,30 +1,43 @@
 package com.bilaldev61.handily.transfer
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.IBinder
 import android.os.PowerManager
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 
 /**
  * Keeps this app alive while files are on offer or on their way. Without it, Android freezes the app soon after
  * the person switches to another one, and the transfer hangs.
  */
 class TransferService : Service() {
+  /** Older phones slow the Wi-Fi down, or even turn it off, soon after the screen goes dark. */
+  private val wifiLock by lazy {
+    @Suppress("DEPRECATION") // Newer versions of Android decide for themselves and ignore this mode.
+    applicationContext.getSystemService(WifiManager::class.java)
+      .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "handily:transfer")
+      .apply { setReferenceCounted(false) }
+  }
+
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     try {
-      startForeground(
+      ServiceCompat.startForeground(
+        this,
         NOTIFICATION_ID,
         notification(intent?.getStringExtra(EXTRA_TEXT)),
         ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
       )
+      wifiLock.acquire()
     } catch (_: IllegalStateException) {
       // The person left the app in this very moment, and Android no longer allows it. See start().
       stopSelf()
@@ -32,18 +45,23 @@ class TransferService : Service() {
     return START_NOT_STICKY
   }
 
-  private fun notification(text: String?): Notification {
-    val channel = NotificationChannel(CHANNEL_ID, "Transfers", NotificationManager.IMPORTANCE_LOW)
-    getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+  override fun onDestroy() = wifiLock.release()
 
+  private fun notification(text: String?): Notification {
+    NotificationManagerCompat.from(this).createNotificationChannel(
+      NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)
+        .setName("Transfers")
+        .build(),
+    )
     val openApp = packageManager.getLaunchIntentForPackage(packageName)?.let {
       PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
     }
-    return Notification.Builder(this, CHANNEL_ID)
+    return NotificationCompat.Builder(this, CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_handily_notification)
       .setContentTitle(text)
       .setContentIntent(openApp)
       .setOngoing(true)
+      .setPriority(NotificationCompat.PRIORITY_LOW)
       .build()
   }
 

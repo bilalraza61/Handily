@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/AppText';
@@ -29,6 +29,9 @@ export function ProblemView({ problem, palette, onRetry }: Props) {
           <Button label="Try again" palette={palette} onPress={onRetry} />
         ) : (
           <Button label="Scan a new code" palette={palette} onPress={() => router.dismissTo('/receive')} />
+        )}
+        {problem.settings && (
+          <Button label="Open settings" kind="quiet" palette={palette} onPress={() => Linking.openSettings()} />
         )}
       </View>
     </View>

@@ -107,12 +107,15 @@ class HandilyTransferModule : Module() {
     val files = uris.filter(storage::mayRead).map(storage::describe)
     require(files.isNotEmpty()) { "There are no files to offer" }
     val token = SecureRandom().nextInt(TOKENS)
+    val codeKey = CodeKey(token)
+    // Otherwise the first receiver has to wait for it.
+    thread { codeKey.prepare() }
     val listener = Tls.listen()
     val throttle = ConcurrentHashMap<String, Long>()
     val server = OfferServer(
       serverSocket = listener.socket,
       certificate = listener.certificate,
-      codeKey = CodeKey(token),
+      codeKey = codeKey,
       deviceName = deviceName(),
       files = files.map { OfferedFile(it.name, it.size) { storage.open(it.uri) } },
     ) { update ->
@@ -212,8 +215,13 @@ class HandilyTransferModule : Module() {
     if (uris.isNotEmpty()) sharedUris = uris.filter(storage::mayRead)
   }
 
-  private fun deviceName(): String =
-    Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
+  /** The name from the settings. Some old phones have none, and a bare "SM-J510F" means nothing to most people. */
+  private fun deviceName(): String {
+    val name = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+    if (!name.isNullOrBlank()) return name
+    val maker = Build.MANUFACTURER.replaceFirstChar(Char::uppercase)
+    return if (Build.MODEL.startsWith(maker, ignoreCase = true)) Build.MODEL else "$maker ${Build.MODEL}"
+  }
 
   private fun <T> failing(action: () -> T): T =
     try {

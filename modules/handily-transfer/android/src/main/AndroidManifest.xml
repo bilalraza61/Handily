@@ -7,6 +7,13 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
   <!-- Android only allows a "connectedDevice" service in apps that hold this one or a similar permission. -->
   <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+  <!--
+    Up to Android 9, saving to Downloads takes this permission. Expo asks for it on newer versions too, so app.json
+    blocks it there. That only affects "uses-permission", not this variant, which means the same.
+  -->
+  <uses-permission-sdk-23
+    android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+    android:maxSdkVersion="28" />
 
   <application>
     <service
@@ -14,5 +21,14 @@
       android:exported="false"
       android:foregroundServiceType="connectedDevice"
       android:stopWithTask="true" />
+    <provider
+      android:name=".ReceivedFilesProvider"
+      android:authorities="${applicationId}.received"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/handily_received_files" />
+    </provider>
   </application>
 </manifest>

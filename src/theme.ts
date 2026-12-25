@@ -64,17 +64,22 @@ export function usePalette(): Palette {
 /**
  * Atkinson Hyperlegible was drawn to keep similar characters apart. Here people read codes from one screen and type
  * them on another.
+ *
+ * Each weight is a family of its own, named after its file in app.json. Up to Android 8, `fontWeight` knows nothing
+ * but normal and bold.
  */
-const FONT = 'Atkinson';
+const REGULAR = 'AtkinsonHyperlegibleNext_400Regular';
+const SEMIBOLD = 'AtkinsonHyperlegibleNext_600SemiBold';
+const EXTRABOLD = 'AtkinsonHyperlegibleNext_800ExtraBold';
 
 export const type = {
-  percent: { fontFamily: FONT, fontWeight: '800', fontSize: 128, lineHeight: 132, letterSpacing: -5 },
-  hero: { fontFamily: FONT, fontWeight: '800', fontSize: 60, lineHeight: 64, letterSpacing: -1.5 },
-  title: { fontFamily: FONT, fontWeight: '800', fontSize: 30, lineHeight: 35, letterSpacing: -0.4 },
-  code: { fontFamily: FONT, fontWeight: '600', fontSize: 28, lineHeight: 36, letterSpacing: 2 },
-  strong: { fontFamily: FONT, fontWeight: '600', fontSize: 17, lineHeight: 24 },
-  body: { fontFamily: FONT, fontWeight: '400', fontSize: 17, lineHeight: 25 },
-  small: { fontFamily: FONT, fontWeight: '400', fontSize: 15, lineHeight: 21 },
+  percent: { fontFamily: EXTRABOLD, fontSize: 128, lineHeight: 132, letterSpacing: -5 },
+  hero: { fontFamily: EXTRABOLD, fontSize: 60, lineHeight: 64, letterSpacing: -1.5 },
+  title: { fontFamily: EXTRABOLD, fontSize: 30, lineHeight: 35, letterSpacing: -0.4 },
+  code: { fontFamily: SEMIBOLD, fontSize: 26, lineHeight: 34, letterSpacing: 1.5 },
+  strong: { fontFamily: SEMIBOLD, fontSize: 17, lineHeight: 24 },
+  body: { fontFamily: REGULAR, fontSize: 17, lineHeight: 25 },
+  small: { fontFamily: REGULAR, fontSize: 15, lineHeight: 21 },
 } satisfies Record<string, TextStyle>;
 
 export const GUTTER = 24;

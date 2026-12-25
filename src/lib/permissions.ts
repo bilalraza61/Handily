@@ -1,5 +1,6 @@
 import { PermissionsAndroid, Platform, type Permission } from 'react-native';
 
+const ANDROID_10 = 29;
 const ANDROID_17 = 37;
 const LOCAL_NETWORK = 'android.permission.ACCESS_LOCAL_NETWORK' as Permission;
 
@@ -16,4 +17,11 @@ export async function askForLocalNetwork(): Promise<void> {
   } catch (error) {
     console.warn('Could not ask for access to the local network', error);
   }
+}
+
+/** Up to Android 9, people decide whether an app may save to Downloads. Later versions always allow it. */
+export async function askToSaveFiles(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Platform.Version >= ANDROID_10) return true;
+  const answer = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);
+  return answer === PermissionsAndroid.RESULTS.GRANTED;
 }

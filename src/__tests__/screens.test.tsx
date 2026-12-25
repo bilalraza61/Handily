@@ -1,7 +1,7 @@
 import type { Address, IncomingTransfer, Receiver } from '@modules/handily-transfer';
 import { getDocumentAsync } from 'expo-document-picker';
 import { act, configure, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
-import { Alert } from 'react-native';
+import { Alert, Linking, PermissionsAndroid, Platform } from 'react-native';
 
 import { encodeAddress, toLink } from '@/lib/code';
 import { clearHistory, loadHistory } from '@/lib/history';
@@ -203,6 +203,27 @@ describe('receiving', () => {
     await press('Try again');
     await waitFor(() => expect(mockNative.receiveFiles).toHaveBeenCalledTimes(2));
     expect(mockNative.openTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for permission to save where Android 9 and older need it', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    jest.spyOn(Platform, 'Version', 'get').mockReturnValue(24);
+    const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+    const request = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValueOnce('denied');
+    mockNative.receiveFiles.mockResolvedValue([]);
+    await open(`/receive/${code}`);
+    await screen.findByText(/wants to send you/);
+
+    await press('Save 2 files');
+    expect(await screen.findByText('Handily isn’t allowed to save files')).toBeOnTheScreen();
+    expect(request).toHaveBeenCalledWith('android.permission.WRITE_EXTERNAL_STORAGE');
+    expect(mockNative.receiveFiles).not.toHaveBeenCalled();
+    await press('Open settings');
+    expect(settings).toHaveBeenCalled();
+
+    request.mockResolvedValueOnce('granted');
+    await press('Try again');
+    await waitFor(() => expect(mockNative.receiveFiles).toHaveBeenCalledTimes(1));
   });
 
   it('can try to connect again', async () => {

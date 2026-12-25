@@ -12,7 +12,7 @@ Hand files to the phone next to you. Pick them, show a code, and the other phone
 - Takes files from the share menu of any other app.
 - Encrypts everything on the way.
 
-It runs on Android 10 and later. Both phones need Handily, and they need to be on the same Wi-Fi. A hotspot on one of them works too.
+It runs on Android 7.0 and later, so an old phone and a new one can swap files. Both phones need Handily, and they need to be on the same Wi-Fi. A hotspot on one of them works too.
 
 ## Run it
 
@@ -61,7 +61,7 @@ The sending phone opens a port and shows a code that holds its local address, th
 
 ### Security
 
-- The connection uses TLS 1.3 with a certificate made for that one transfer.
+- The connection uses TLS 1.3 with a certificate made for that one transfer. If one of the phones is older than Android 10, it's TLS 1.2.
 - Both phones prove that they know the code before anything is shown or sent, and the proof is tied to the certificate. Someone on the same Wi-Fi can neither read along nor pose as one of the phones.
 - Anyone who sees the code can receive the files for as long as it is on the screen. It stops working when you leave that screen.
 - Wrong codes are answered slowly. Guessing the right one would take weeks, and a code rarely lives longer than a few minutes.
@@ -69,6 +69,7 @@ The sending phone opens a port and shows a code that holds its local address, th
 
 ## Good to know when you change things
 
+- **Old versions of Android:** 7.0 is the oldest one that React Native supports. Up to Android 9, the phone asks for access to storage the first time someone saves files. Later versions don't need it.
 - **Target SDK 37:** apps that target Android 17 need permission to use the local network. `src/lib/permissions.ts` already asks for it, but that has not been tried on an Android 17 phone.
 - **iOS:** the screens would work there, but the native module exists only for Android and would have to be written in Swift.
 - **Name and icon:** both are set in `app.json`. A new `package` makes it a different app for Android, so don't change that one after publishing.

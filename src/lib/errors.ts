@@ -5,9 +5,16 @@ export type Problem = {
   advice: string;
   /** What helps next: trying the same thing once more, or getting a new code. */
   next: 'retry' | 'new-code';
+  /** Whether something in the settings of this app may have to change first. */
+  settings?: boolean;
 };
 
-const PROBLEMS: Partial<Record<TransferErrorCode, Problem>> = {
+/** The person has not allowed this app to save files. */
+export const MAY_NOT_SAVE = { code: 'ERR_MAY_NOT_SAVE' } as const;
+
+type ProblemCode = TransferErrorCode | typeof MAY_NOT_SAVE.code;
+
+const PROBLEMS: Partial<Record<ProblemCode, Problem>> = {
   ERR_NO_LOCAL_NETWORK: {
     title: 'Not connected to Wi-Fi',
     advice: 'Connect both phones to the same Wi-Fi. No Wi-Fi around? Turn on the hotspot on this phone and connect the other one to it.',
@@ -39,6 +46,13 @@ const PROBLEMS: Partial<Record<TransferErrorCode, Problem>> = {
     advice: 'This phone may be out of space. Free some up, then try again.',
     next: 'retry',
   },
+  ERR_MAY_NOT_SAVE: {
+    title: 'Handily isn’t allowed to save files',
+    advice:
+      'Try again and tap Allow. If the phone no longer asks, open the settings, tap Permissions and turn on Storage.',
+    next: 'retry',
+    settings: true,
+  },
 };
 
 const UNKNOWN: Problem = {
@@ -52,5 +66,5 @@ export function errorCode(error: unknown): string | undefined {
 }
 
 export function describeProblem(error: unknown): Problem {
-  return PROBLEMS[errorCode(error) as TransferErrorCode] ?? UNKNOWN;
+  return PROBLEMS[errorCode(error) as ProblemCode] ?? UNKNOWN;
 }

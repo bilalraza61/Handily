@@ -6,9 +6,9 @@ import HandilyTransfer, {
 } from '@modules/handily-transfer';
 import { useCallback, useEffect, useState } from 'react';
 
-import { errorCode } from '@/lib/errors';
+import { errorCode, MAY_NOT_SAVE } from '@/lib/errors';
 import { addToHistory } from '@/lib/history';
-import { askForLocalNetwork } from '@/lib/permissions';
+import { askForLocalNetwork, askToSaveFiles } from '@/lib/permissions';
 
 type IncomingState =
   | { step: 'connecting' }
@@ -48,6 +48,7 @@ export function useIncoming(address: Address) {
   }, [address, attempt]);
 
   const receive = useCallback(async (transfer: IncomingTransfer) => {
+    if (!(await askToSaveFiles())) return setIncoming({ step: 'failed', transfer, error: MAY_NOT_SAVE });
     setIncoming({ step: 'receiving', transfer });
     try {
       const files = await HandilyTransfer.receiveFiles();

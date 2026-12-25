@@ -23,7 +23,10 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import kotlin.concurrent.thread
+import kotlin.io.path.createTempDirectory
 import kotlin.random.Random
 
 /** Runs both sides of a transfer against each other over a real connection, without the TLS layer. */
@@ -114,6 +117,15 @@ class TransferTest {
     assertNotEquals(proof, key.proof(CodeKey.Role.RECEIVER, "other".toByteArray()))
     assertNotEquals(proof, CodeKey(TOKEN + 1).proof(CodeKey.Role.RECEIVER, certificate))
     assertFalse(key.verify("", CodeKey.Role.RECEIVER, certificate))
+  }
+
+  @Test
+  fun `stretches codes exactly like the standard function, which old phones do not have`() {
+    val salt = "salt".toByteArray()
+    val expected = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+      .generateSecret(PBEKeySpec("12345678".toCharArray(), salt, 1_000, 256))
+      .encoded
+    assertArrayEquals(expected, CodeKey.stretch("12345678".toByteArray(), salt, 1_000))
   }
 
   @Test
@@ -273,9 +285,34 @@ class TransferTest {
     assertEquals("what is this.txt", safeFileName("what is this?.txt"))
     assertEquals("تصویر.jpg", safeFileName("تصویر.jpg"))
 
-    val long = safeFileName("x".repeat(400) + ".jpeg")
-    assertEquals(120, long.length)
-    assertTrue(long.endsWith("x.jpeg"))
+  }
+
+  @Test
+  fun `long file names keep their extension and fit into 200 bytes without cutting a character in half`() {
+    assertEquals("x".repeat(195) + ".jpeg", safeFileName("x".repeat(400) + ".jpeg"))
+    // Letters in Urdu take two bytes each, and emoji take four.
+    assertEquals("ت".repeat(98) + ".jpg", safeFileName("ت".repeat(200) + ".jpg"))
+    assertEquals("a" + "😀".repeat(48) + ".jpg", safeFileName("a" + "😀".repeat(100) + ".jpg"))
+    assertEquals("x".repeat(200), safeFileName("x".repeat(400)))
+  }
+
+  @Test
+  fun `a free name gets a number in front of its extension`() {
+    val folder = createTempDirectory().toFile()
+    try {
+      assertEquals(listOf("a.jpg", "a (1).jpg", "a (2).jpg"), List(3) { reserveName(folder, "a.jpg").name })
+      assertEquals(listOf("LICENSE", "LICENSE (1)"), List(2) { reserveName(folder, "LICENSE").name })
+    } finally {
+      folder.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `addresses are never looked up`() {
+    assertEquals("192.168.1.23", parseAddress("192.168.1.23")?.hostAddress)
+    for (text in listOf("example.com", "192.168.1", "192.168.1.256", "192.168.1.-1", "1.2.3.4.5", "::1", "")) {
+      assertNull(text, parseAddress(text))
+    }
   }
 
   private fun file(name: String, bytes: ByteArray) =
