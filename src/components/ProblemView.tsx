@@ -26,7 +26,7 @@ export function ProblemView({ problem, palette, onRetry }: Props) {
           <AppText color={palette.muted}>{problem.advice}</AppText>
         </View>
         {problem.next === 'retry' ? (
-          <Button label="Try again" palette={palette} onPress={onRetry} />
+          <Button label={problem.retryLabel ?? 'Try again'} palette={palette} onPress={onRetry} />
         ) : (
           <Button label="Scan a new code" palette={palette} onPress={() => router.dismissTo('/receive')} />
         )}

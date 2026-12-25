@@ -8,6 +8,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
 import java.net.Socket
+import java.security.MessageDigest
 import java.util.UUID
 
 /** An open connection to a sender, and the certificate it presented. */
@@ -95,8 +96,12 @@ internal class IncomingTransfer(
       if (stopped) throw TransferException(Failure.STOPPED)
       val input = DataInputStream(BufferedInputStream(connection.socket.getInputStream(), Wire.CHUNK_BYTES))
       val output = DataOutputStream(BufferedOutputStream(connection.socket.getOutputStream()))
-      Wire.writeMessage(output, hello(want, connection.certificate))
-      readWelcome(input, connection.certificate)
+      val handshake = Handshake(Handshake.Role.RECEIVER, codeKey, connection.certificate)
+      Wire.writeMessage(output, JSONObject().put("v", Wire.VERSION).put("share", Wire.toHex(handshake.share)))
+      val answer = readAnswer(input, Wire.MAX_UNPROVEN_BYTES)
+      val proofs = handshake.proofs(Wire.fromHex(answer.optString("share")))
+      Wire.writeMessage(output, request(want, proofs.receiver))
+      readWelcome(input, proofs.sender)
       body(input, output)
     } catch (e: IOException) {
       throw when {
@@ -110,22 +115,24 @@ internal class IncomingTransfer(
     }
   }
 
-  private fun hello(want: String, certificate: ByteArray) = JSONObject()
-    .put("v", Wire.VERSION)
+  private fun request(want: String, proof: ByteArray) = JSONObject()
+    .put("proof", Wire.toHex(proof))
     .put("id", id)
     .put("name", deviceName)
-    .put("proof", codeKey.proof(CodeKey.Role.RECEIVER, certificate))
     .put("want", want)
     .put("file", received.size)
     .put("offset", partial?.bytes ?: 0L)
 
-  private fun readWelcome(input: DataInputStream, certificate: ByteArray) {
-    val welcome = Wire.readMessage(input, Wire.MAX_WELCOME_BYTES)
-    if (!welcome.optBoolean("ok")) {
-      val refusal = Failure.entries.find { it.code == welcome.optString("error") }
-      throw TransferException(refusal ?: Failure.CONNECTION_LOST)
-    }
-    if (!codeKey.verify(welcome.optString("proof"), CodeKey.Role.SENDER, certificate)) {
+  private fun readAnswer(input: DataInputStream, maxBytes: Int): JSONObject {
+    val answer = Wire.readMessage(input, maxBytes)
+    if (answer.optBoolean("ok")) return answer
+    val refusal = Failure.entries.find { it.code == answer.optString("error") }
+    throw TransferException(refusal ?: Failure.CONNECTION_LOST)
+  }
+
+  private fun readWelcome(input: DataInputStream, proof: ByteArray) {
+    val welcome = readAnswer(input, Wire.MAX_WELCOME_BYTES)
+    if (!MessageDigest.isEqual(Wire.fromHex(welcome.optString("proof")), proof)) {
       throw TransferException(Failure.WRONG_CODE)
     }
     if (files.isNotEmpty()) return // Reconnected. The offer behind a code never changes.

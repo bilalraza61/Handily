@@ -127,6 +127,29 @@ describe('sending', () => {
     expect(screen.getByLabelText('QR code for the other phone')).toBeOnTheScreen();
   });
 
+  it('takes an expired code off the screen and makes a new one', async () => {
+    await offerPhotos();
+    await emit('onCodeExpired');
+    expect(screen.getByText('This code has expired')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('QR code for the other phone')).not.toBeOnTheScreen();
+
+    await press('Make a new code');
+    expect(await screen.findByLabelText('QR code for the other phone')).toBeOnTheScreen();
+    expect(mockNative.startOffer).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a transfer finish when the code expires in the middle of it', async () => {
+    await offerPhotos();
+    await emit('onReceiverUpdate', receiver({ sentBytes: 1 }));
+    await emit('onCodeExpired');
+    expect(screen.getByRole('progressbar', { name: 'Sending to Galaxy A52' })).toBeOnTheScreen();
+    expect(mockNative.stopOffer).not.toHaveBeenCalled();
+
+    await emit('onReceiverUpdate', receiver({ state: 'done', sentBytes: 4_000_000, sentFiles: 2 }));
+    await press('Send to another phone');
+    expect(screen.getByRole('button', { name: 'Make a new code' })).toBeOnTheScreen();
+  });
+
   it('adds files to the ones that were chosen before', async () => {
     await pickPhotos();
     mockNative.pickFiles.mockResolvedValueOnce([{ uri: 'content://notes/1', name: 'notes.txt', size: 500 }]);

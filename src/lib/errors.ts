@@ -5,6 +5,8 @@ export type Problem = {
   advice: string;
   /** What helps next: trying the same thing once more, or getting a new code. */
   next: 'retry' | 'new-code';
+  /** What to call trying again. */
+  retryLabel?: string;
   /** Whether something in the settings of this app may have to change first. */
   settings?: boolean;
 };
@@ -12,7 +14,10 @@ export type Problem = {
 /** The person has not allowed this app to save files. */
 export const MAY_NOT_SAVE = { code: 'ERR_MAY_NOT_SAVE' } as const;
 
-type ProblemCode = TransferErrorCode | typeof MAY_NOT_SAVE.code;
+/** The code on this phone has expired. */
+export const CODE_EXPIRED = { code: 'ERR_CODE_EXPIRED' } as const;
+
+type ProblemCode = TransferErrorCode | typeof MAY_NOT_SAVE.code | typeof CODE_EXPIRED.code;
 
 const PROBLEMS: Partial<Record<ProblemCode, Problem>> = {
   ERR_NO_LOCAL_NETWORK: {
@@ -52,6 +57,12 @@ const PROBLEMS: Partial<Record<ProblemCode, Problem>> = {
       'Try again and tap Allow. If the phone no longer asks, open the settings, tap Permissions and turn on Storage.',
     next: 'retry',
     settings: true,
+  },
+  ERR_CODE_EXPIRED: {
+    title: 'This code has expired',
+    advice: 'To keep your files safe, a code works for 10 minutes. After many wrong tries it stops even sooner.',
+    next: 'retry',
+    retryLabel: 'Make a new code',
   },
 };
 

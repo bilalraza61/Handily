@@ -47,7 +47,7 @@ class HandilyTransferModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HandilyTransfer")
 
-    Events("onReceiverUpdate", "onReceiveProgress", "onFilesShared")
+    Events("onReceiverUpdate", "onCodeExpired", "onReceiveProgress", "onFilesShared")
 
     AsyncFunction("startOffer") Coroutine { uris: List<String> ->
       withContext(offerQueue) { failing { startOffer(uris.map(Uri::parse)) } }
@@ -127,6 +127,8 @@ class HandilyTransferModule : Module() {
       codeKey = codeKey,
       deviceName = deviceName(),
       files = files.map { OfferedFile(it.name, it.size) { storage.open(it.uri) } },
+      clock = SystemClock::elapsedRealtime,
+      onCodeExpired = ::reportExpiredCode,
     ) { update ->
       val now = SystemClock.elapsedRealtime()
       val isProgress = update.state == ReceiverState.RECEIVING && update.sentFiles < files.size
@@ -139,6 +141,12 @@ class HandilyTransferModule : Module() {
     offer = server
     TransferService.start(context, "Ready to send")
     return mapOf("hosts" to hosts, "port" to listener.socket.localPort, "token" to token)
+  }
+
+  private fun reportExpiredCode() {
+    // The offer has closed itself unless a phone may still need it.
+    if (offer?.closed == true && incoming == null) TransferService.stop(context)
+    sendEvent("onCodeExpired")
   }
 
   private fun stopOffer() {

@@ -77,9 +77,10 @@ The sending phone opens a port and shows a code that holds its local address, th
 ### Security
 
 - The connection uses TLS 1.3 with a certificate made for that one transfer. If one of the phones is older than Android 10, it's TLS 1.2.
-- Both phones prove that they know the code before anything is shown or sent, and the proof is tied to the certificate. Someone on the same Wi-Fi can neither read along nor pose as one of the phones.
-- Anyone who sees the code can receive the files for as long as it is on the screen. It stops working when you leave that screen.
-- Wrong codes are answered slowly. Guessing the right one would take weeks, and a code rarely lives longer than a few minutes.
+- Both phones prove that they know the code before anything is shown or sent, using SPAKE2 ([RFC 9382](https://www.rfc-editor.org/rfc/rfc9382.html)). The proof is tied to the certificate, so someone on the same Wi-Fi can't sit between the phones. Nothing that the phones send can be used to work out the code.
+- Anyone who sees the code can receive the files while it works, so only show it to people who may have them. It stops working after 10 minutes, or as soon as you leave that screen. A phone that used the code in time can still finish.
+- After 20 wrong codes, the code stops working at once. The chance of guessing it by then is about 1 in 3 million.
+- The history of transfers stays on the phone and isn't part of Android's backups.
 - Received files can only end up in `Downloads/Handily`, whatever name the other phone gives them.
 
 ## Good to know when you change things

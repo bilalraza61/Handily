@@ -40,13 +40,18 @@ export type TransferErrorCode =
 
 type Events = {
   onReceiverUpdate(receiver: Receiver): void;
+  /**
+   * The code stopped working for phones that have not used it yet, because 10 minutes have passed or because
+   * someone tried too many wrong ones.
+   */
+  onCodeExpired(): void;
   onReceiveProgress(progress: ReceiveProgress): void;
   /** Another app shared files while this one was already running. Fetch them with `takeSharedFiles`. */
   onFilesShared(): void;
 };
 
 declare class HandilyTransfer extends NativeModule<Events> {
-  /** Offers files to phones on the same network until `stopOffer`. Replaces an offer that is still open. */
+  /** Offers files to phones on the same network until `stopOffer` or `onCodeExpired`. Replaces an offer that is still open. */
   startOffer(uris: string[]): Promise<Address>;
   stopOffer(): Promise<void>;
   /** This phone's current local addresses. They change when it joins another network or opens a hotspot. */

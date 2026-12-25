@@ -13,6 +13,7 @@ import java.io.InputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -36,7 +37,11 @@ internal data class ReceiverUpdate(
 )
 
 /**
- * Hands [files] to every phone that knows the code, until it is closed. Several phones can receive at once.
+ * Hands [files] to every phone that knows the code. Several phones can receive at once.
+ *
+ * The code expires after [codeLifetimeMs] on [clock], which has to go on while the phone sleeps. Phones that used it
+ * in time may still finish, even if their connection drops. After [MAX_WRONG_CODES] it stops working at once, also
+ * for them. [onCodeExpired] hears about both.
  *
  * [certificate] has to be the one [serverSocket] presents, because the proofs are tied to it.
  */
@@ -47,19 +52,36 @@ internal class OfferServer(
   private val deviceName: String,
   private val files: List<OfferedFile>,
   private val stallTimeoutMs: Long = 20_000,
-  private val wrongCodeDelayMs: Long = 1_000,
+  private val codeLifetimeMs: Long = 10 * 60_000,
+  private val clock: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+  private val onCodeExpired: () -> Unit = {},
   private val onUpdate: (ReceiverUpdate) -> Unit,
 ) : Closeable {
   private val sessions = ConcurrentHashMap.newKeySet<Session>()
   private val workers = ThreadPoolExecutor(0, MAX_SESSIONS, 10, TimeUnit.SECONDS, SynchronousQueue())
   private val watchdog = Executors.newSingleThreadScheduledExecutor()
 
+  private val startedAt = clock()
+  private val hasExpired get() = clock() - startedAt >= codeLifetimeMs
+
+  /** The ids of phones that have proven that they know the code. */
+  private val knownReceivers = mutableSetOf<String>()
+  private var wrongCodes = 0
+  private var expiryIsKnown = false
+
   @Volatile
-  private var closed = false
+  var closed = false
+    private set
 
   fun start() {
-    val interval = stallTimeoutMs / 4
-    watchdog.scheduleWithFixedDelay(::dropStalledSessions, interval, interval, TimeUnit.MILLISECONDS)
+    val interval = minOf(stallTimeoutMs, codeLifetimeMs) / 4
+    watchdog.scheduleWithFixedDelay(
+      {
+        dropStalledSessions()
+        if (hasExpired) expire()
+      },
+      interval, interval, TimeUnit.MILLISECONDS,
+    )
     thread(name = "handily-accept") { acceptReceivers() }
   }
 
@@ -97,6 +119,32 @@ internal class OfferServer(
     sessions.filter { now - it.deadline > 0 }.forEach { it.socket.closeQuietly() }
   }
 
+  /** Decides whether a phone may see the files. Wrong codes count, so that nobody can try many of them. */
+  @Synchronized
+  private fun admit(id: String, knowsCode: Boolean): Boolean {
+    if (wrongCodes >= MAX_WRONG_CODES) return false
+    if (!knowsCode) {
+      wrongCodes++
+      if (wrongCodes >= MAX_WRONG_CODES) watchdog.execute(::expire)
+      return false
+    }
+    if (hasExpired && id !in knownReceivers) return false
+    knownReceivers += id
+    return true
+  }
+
+  /** Runs on the watchdog. */
+  private fun expire() {
+    val isUnused = synchronized(this) {
+      if (expiryIsKnown) return
+      expiryIsKnown = true
+      knownReceivers.isEmpty()
+    }
+    if (closed) return
+    if (isUnused) close()
+    onCodeExpired()
+  }
+
   private inner class Session(val socket: Socket) {
     /** When to give up on this connection, on the clock of [System.nanoTime]. Every bit of progress moves it. */
     @Volatile
@@ -124,26 +172,29 @@ internal class OfferServer(
     }
 
     private fun serve(input: DataInputStream, output: DataOutputStream) {
-      val hello = Wire.readMessage(input, Wire.MAX_HELLO_BYTES)
+      val hello = Wire.readMessage(input, Wire.MAX_UNPROVEN_BYTES)
       if (hello.optInt("v") != Wire.VERSION) return refuse(output, Failure.DIFFERENT_VERSION)
-      if (!codeKey.verify(hello.optString("proof"), CodeKey.Role.RECEIVER, certificate)) {
-        // Together with MAX_SESSIONS this caps how quickly codes can be guessed.
-        Thread.sleep(wrongCodeDelayMs)
-        return refuse(output, Failure.WRONG_CODE)
-      }
+      val handshake = Handshake(Handshake.Role.SENDER, codeKey, certificate)
+      val proofs = handshake.proofs(Wire.fromHex(hello.optString("share")))
+      Wire.writeMessage(output, JSONObject().put("ok", true).put("share", Wire.toHex(handshake.share)))
 
-      val firstFile = hello.optInt("file").coerceIn(0, files.size)
-      val offset = hello.optLong("offset").coerceAtLeast(0)
+      val request = Wire.readMessage(input, Wire.MAX_UNPROVEN_BYTES)
+      val id = request.optString("id").take(MAX_ID_LENGTH)
+      val knowsCode = MessageDigest.isEqual(Wire.fromHex(request.optString("proof")), proofs.receiver)
+      if (!admit(id, knowsCode)) return refuse(output, Failure.WRONG_CODE)
+
+      val firstFile = request.optInt("file").coerceIn(0, files.size)
+      val offset = request.optLong("offset").coerceAtLeast(0)
       val receiver = ReceiverUpdate(
-        id = hello.optString("id").take(MAX_ID_LENGTH),
-        name = displayName(hello.optString("name")),
+        id = id,
+        name = displayName(request.optString("name")),
         state = ReceiverState.LOOKING,
         sentBytes = files.take(firstFile).sumOf { it.size ?: 0L } + offset,
         sentFiles = firstFile,
       )
 
-      Wire.writeMessage(output, welcome())
-      if (hello.optString("want") != Wire.WANT_FILES) return report(receiver)
+      Wire.writeMessage(output, welcome(proofs.sender))
+      if (request.optString("want") != Wire.WANT_FILES) return report(receiver)
 
       report(receiver.copy(state = ReceiverState.RECEIVING))
       sendFiles(output, firstFile, offset)
@@ -153,10 +204,10 @@ internal class OfferServer(
       report(this.receiver!!.copy(state = ReceiverState.DONE))
     }
 
-    private fun welcome() = JSONObject()
+    private fun welcome(proof: ByteArray) = JSONObject()
       .put("ok", true)
       .put("name", deviceName)
-      .put("proof", codeKey.proof(CodeKey.Role.SENDER, certificate))
+      .put("proof", Wire.toHex(proof))
       .put(
         "files",
         JSONArray(files.map { JSONObject().put("name", it.name).put("size", it.size ?: JSONObject.NULL) }),
@@ -212,9 +263,12 @@ internal class OfferServer(
     private fun after(milliseconds: Long) = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(milliseconds)
   }
 
-  private companion object {
-    const val MAX_SESSIONS = 8
-    const val MAX_ID_LENGTH = 40
+  internal companion object {
+    private const val MAX_SESSIONS = 8
+
+    /** Out of 67 million codes, so guessing right has a chance of 1 in 3 million. */
+    const val MAX_WRONG_CODES = 20
+    private const val MAX_ID_LENGTH = 40
   }
 }
 

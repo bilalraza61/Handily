@@ -12,7 +12,7 @@ import { ProblemView } from '@/components/ProblemView';
 import { TopBar } from '@/components/TopBar';
 import { TransferView } from '@/components/TransferView';
 import { encodeAddress, groupCode, toLink } from '@/lib/code';
-import { describeProblem } from '@/lib/errors';
+import { CODE_EXPIRED, describeProblem } from '@/lib/errors';
 import { formatFiles, totalBytes, transferProgress } from '@/lib/format';
 import { useOutbox } from '@/lib/outbox';
 import { useOffer } from '@/lib/useOffer';
@@ -94,6 +94,11 @@ export default function Offer() {
     );
   }
 
+  // Phones that used the code in time can still receive, and then the progress above takes over.
+  if (offer.status === 'expired') {
+    return <ProblemView palette={palette} problem={describeProblem(CODE_EXPIRED)} onRetry={retry} />;
+  }
+
   return (
     <Code
       address={offer.status === 'ready' ? offer.address : null}
@@ -150,7 +155,7 @@ function Code({ address, files, looking, stopped }: CodeProps) {
         <AppText variant="strong" color={filled.text} style={styles.files}>
           {formatFiles(files)}
         </AppText>
-        <AppText color={filled.muted}>Both phones need to be on the same Wi-Fi.</AppText>
+        <AppText color={filled.muted}>The code works for 10 minutes. Both phones need to be on the same Wi-Fi.</AppText>
       </ScrollView>
     </View>
   );

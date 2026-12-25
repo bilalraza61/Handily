@@ -6,7 +6,6 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -23,6 +22,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
@@ -38,6 +38,10 @@ class TransferTest {
   private val discarded = mutableListOf<String>()
   private val open = mutableListOf<Closeable>()
   private var connection: Socket? = null
+  private val expired = Semaphore(0)
+
+  @Volatile
+  private var now = 0L
 
   @After
   fun closeEverything() = open.forEach { it.closeQuietly() }
@@ -81,7 +85,7 @@ class TransferTest {
   @Test
   fun `refuses a wrong code without naming the files`() {
     val port = offer(listOf(file("secret.pdf", ByteArray(10))))
-    val receiver = receiver(port, token = TOKEN + 1)
+    val receiver = receiver(port, CodeKey(TOKEN + 1))
 
     assertFailure(Failure.WRONG_CODE) { receiver.open() }
     assertTrue(receiver.files.isEmpty())
@@ -98,7 +102,9 @@ class TransferTest {
 
   @Test
   fun `the receiver rejects a sender that cannot prove it knows the code`() {
-    val port = fakeSender { _, output ->
+    val port = fakeSender { input, output ->
+      Wire.writeMessage(output, JSONObject().put("ok", true).put("share", share(CodeKey(TOKEN + 1))))
+      Wire.readMessage(input, Wire.MAX_UNPROVEN_BYTES)
       val files = JSONArray().put(JSONObject().put("name", "malware.apk").put("size", 1))
       Wire.writeMessage(output, JSONObject().put("ok", true).put("name", "Pixel 7").put("proof", "00").put("files", files))
     }
@@ -109,15 +115,50 @@ class TransferTest {
   }
 
   @Test
-  fun `proofs differ per code, role and certificate`() {
-    val key = CodeKey(TOKEN)
-    val proof = key.proof(CodeKey.Role.RECEIVER, certificate)
+  fun `a new phone cannot use a code that has expired`() {
+    val port = offer(listOf(file("a.bin", ByteArray(10))))
+    now += CODE_LIFETIME_MS - 1
+    receiver(port).open()
 
-    assertTrue(CodeKey(TOKEN).verify(proof, CodeKey.Role.RECEIVER, certificate))
-    assertNotEquals(proof, key.proof(CodeKey.Role.SENDER, certificate))
-    assertNotEquals(proof, key.proof(CodeKey.Role.RECEIVER, "other".toByteArray()))
-    assertNotEquals(proof, CodeKey(TOKEN + 1).proof(CodeKey.Role.RECEIVER, certificate))
-    assertFalse(key.verify("", CodeKey.Role.RECEIVER, certificate))
+    now += 1
+    assertFailure(Failure.WRONG_CODE) { receiver(port).open() }
+  }
+
+  @Test
+  fun `a phone that used the code in time can finish after it has expired`() {
+    val bytes = Random(5).nextBytes(100_000)
+    val receiver = receiver(offer(listOf(file("a.bin", bytes)), stallTimeoutMs = 400))
+    receiver.open()
+
+    now += CODE_LIFETIME_MS
+    assertTrue(expired.tryAcquire(10, TimeUnit.SECONDS))
+    receiver.receive()
+    assertArrayEquals(bytes, saved["a.bin"])
+  }
+
+  @Test
+  fun `an offer that nobody used closes when its code expires, and says so once`() {
+    val port = offer(listOf(file("a.bin", ByteArray(10))), stallTimeoutMs = 400)
+    now += CODE_LIFETIME_MS
+
+    assertTrue(expired.tryAcquire(10, TimeUnit.SECONDS))
+    assertThrows(IOException::class.java) { connect(port) }
+    assertFalse(expired.tryAcquire(300, TimeUnit.MILLISECONDS))
+  }
+
+  @Test
+  fun `the code stops working after too many wrong ones, also for phones that know it`() {
+    val port = offer(listOf(file("secret.pdf", ByteArray(10))))
+    val receiver = receiver(port)
+    receiver.open()
+    val wrong = CodeKey(TOKEN + 1).apply { prepare() }
+    repeat(OfferServer.MAX_WRONG_CODES - 1) { assertFailure(Failure.WRONG_CODE) { receiver(port, wrong).open() } }
+    receiver.open()
+    assertFalse(expired.tryAcquire())
+
+    assertFailure(Failure.WRONG_CODE) { receiver(port, wrong).open() }
+    assertTrue(expired.tryAcquire(10, TimeUnit.SECONDS))
+    assertFailure(Failure.WRONG_CODE) { receiver.open() }
   }
 
   @Test
@@ -226,7 +267,13 @@ class TransferTest {
     }
     val port = offer(listOf(OfferedFile("endless", null) { endless }), stallTimeoutMs = 1_000)
     val socket = connect(port).socket
-    Wire.writeMessage(DataOutputStream(socket.getOutputStream()), hello())
+    val output = DataOutputStream(socket.getOutputStream())
+    val handshake = Handshake(Handshake.Role.RECEIVER, codeKey, certificate)
+    Wire.writeMessage(output, hello().put("share", Wire.toHex(handshake.share)))
+    val answer = Wire.readMessage(DataInputStream(socket.getInputStream()), Wire.MAX_UNPROVEN_BYTES)
+    val proof = handshake.proofs(Wire.fromHex(answer.getString("share"))).receiver
+    val request = JSONObject().put("proof", Wire.toHex(proof)).put("id", "test").put("want", Wire.WANT_FILES)
+    Wire.writeMessage(output, request)
 
     awaitUpdate(ReceiverState.STOPPED)
   }
@@ -268,7 +315,7 @@ class TransferTest {
   fun `tells receivers of another version apart from wrong codes`() {
     val port = offer(listOf(file("a.bin", ByteArray(1))))
     connect(port).socket.use {
-      Wire.writeMessage(DataOutputStream(it.getOutputStream()), hello().put("v", 2))
+      Wire.writeMessage(DataOutputStream(it.getOutputStream()), hello().put("v", 1))
       val answer = Wire.readMessage(DataInputStream(it.getInputStream()), Wire.MAX_WELCOME_BYTES)
       assertEquals(Failure.DIFFERENT_VERSION.code, answer.getString("error"))
     }
@@ -334,19 +381,20 @@ class TransferTest {
   private fun offer(files: List<OfferedFile>, stallTimeoutMs: Long = 20_000): Int {
     val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     open += OfferServer(
-      socket, certificate, codeKey, "Pixel 7", files, stallTimeoutMs, wrongCodeDelayMs = 10, onUpdate = updates::add,
+      socket, certificate, codeKey, "Pixel 7", files, stallTimeoutMs, CODE_LIFETIME_MS, { now },
+      onCodeExpired = expired::release, onUpdate = updates::add,
     ).apply { start() }
     return socket.localPort
   }
 
   private fun receiver(
     port: Int,
-    token: Int = TOKEN,
+    code: CodeKey = codeKey,
     seenCertificate: ByteArray = certificate,
     onWrite: (name: String, bytes: Int) -> Unit = { _, _ -> },
   ) = IncomingTransfer(
     connect = { connect(port, seenCertificate) },
-    codeKey = if (token == TOKEN) codeKey else CodeKey(token),
+    codeKey = code,
     deviceName = "Galaxy A52",
     createSink = { name -> MemorySink(name, onWrite) { finished, bytes -> saved[finished] = bytes } },
   ) { _, _ -> }.also { open += it }
@@ -360,9 +408,9 @@ class TransferTest {
 
   private fun hello() = JSONObject()
     .put("v", Wire.VERSION)
-    .put("id", "test")
-    .put("proof", codeKey.proof(CodeKey.Role.RECEIVER, certificate))
-    .put("want", Wire.WANT_FILES)
+    .put("share", share(codeKey))
+
+  private fun share(code: CodeKey) = Wire.toHex(Handshake(Handshake.Role.RECEIVER, code, certificate).share)
 
   private fun fakeSender(answer: (DataInputStream, DataOutputStream) -> Unit): Int {
     val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
@@ -370,7 +418,7 @@ class TransferTest {
     thread {
       val socket = server.accept()
       val input = DataInputStream(socket.getInputStream())
-      Wire.readMessage(input, Wire.MAX_HELLO_BYTES)
+      Wire.readMessage(input, Wire.MAX_UNPROVEN_BYTES)
       answer(input, DataOutputStream(socket.getOutputStream()))
     }
     return server.localPort
@@ -410,6 +458,7 @@ class TransferTest {
 
   private companion object {
     const val TOKEN = 12_345_678
+    const val CODE_LIFETIME_MS = 600_000L
 
     /** Ready to use. Some senders in these tests give up before a busy computer has stretched a key. */
     val codeKey = CodeKey(TOKEN).apply { prepare() }

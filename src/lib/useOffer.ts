@@ -10,9 +10,10 @@ const NETWORK_CHECK_MS = 3000;
 type OfferState =
   | { status: 'starting' }
   | { status: 'ready'; address: Address }
+  | { status: 'expired' }
   | { status: 'failed'; error: unknown };
 
-/** Offers the files for as long as the screen that uses this is open. */
+/** Offers the files until the code expires or the screen that uses this closes. */
 export function useOffer(files: LocalFile[]) {
   const [attempt, setAttempt] = useState(0);
   const [offer, setOffer] = useState<OfferState>({ status: 'starting' });
@@ -31,6 +32,8 @@ export function useOffer(files: LocalFile[]) {
       }
     });
 
+    const expiry = HandilyTransfer.addListener('onCodeExpired', () => setOffer({ status: 'expired' }));
+
     const start = async () => {
       await askForLocalNetwork();
       if (!isOpen) return;
@@ -46,6 +49,7 @@ export function useOffer(files: LocalFile[]) {
     return () => {
       isOpen = false;
       subscription.remove();
+      expiry.remove();
       HandilyTransfer.stopOffer();
     };
   }, [files, attempt]);
