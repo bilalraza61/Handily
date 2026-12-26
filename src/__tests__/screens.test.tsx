@@ -1,5 +1,4 @@
 import type { Address, IncomingTransfer, Receiver, Visitor } from '@modules/handily-transfer';
-import { router } from 'expo-router';
 import { act, configure, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { Alert, Linking, PermissionsAndroid, Platform } from 'react-native';
 
@@ -542,6 +541,8 @@ describe('sharing with a browser', () => {
     await press('Send');
     await press('Photos and videos');
     await screen.findByText('2 files, 4 MB');
+    await press('Show code');
+    await screen.findByLabelText('QR code for the other phone');
     await press('Send to an iPhone or computer');
     expect(await screen.findByLabelText('QR code for the other device')).toBeOnTheScreen();
     expect(mockNative.startBrowserShare).toHaveBeenCalledWith(photos.map(({ uri }) => uri), true);
@@ -575,21 +576,6 @@ describe('sharing with a browser', () => {
     expect(screen.getByLabelText('QR code for the other device')).toBeOnTheScreen();
   });
 
-  it('can be reached right after picking files, and leads back to them', async () => {
-    mockNative.pickFiles.mockResolvedValue(photos);
-    await open('/send');
-    expect(screen.queryByRole('button', { name: 'Send to an iPhone or computer' })).not.toBeOnTheScreen();
-    await press('Photos and videos');
-    await screen.findByText('2 files, 4 MB');
-    await press('Send to an iPhone or computer');
-    expect(await screen.findByLabelText('QR code for the other device')).toBeOnTheScreen();
-    expect(mockNative.startOffer).not.toHaveBeenCalled();
-
-    await act(() => router.back());
-    expect(await screen.findByText('2 files, 4 MB')).toBeOnTheScreen();
-    expect(mockNative.stopBrowserShare).toHaveBeenCalled();
-  });
-
   it('puts the files away after they were sent, but keeps them if nothing happened', async () => {
     mockNative.pickFiles.mockResolvedValue(photos);
     await open('/');
@@ -597,12 +583,16 @@ describe('sharing with a browser', () => {
     await press('Photos and videos');
     await screen.findByText('2 files, 4 MB');
 
+    await press('Show code');
+    await screen.findByLabelText('QR code for the other phone');
     await press('Send to an iPhone or computer');
     await screen.findByLabelText('QR code for the other device');
     await emit('onVisitorUpdate', visitor({ state: 'allowed' }));
     await press('Done');
     expect(await screen.findByText('2 files, 4 MB')).toBeOnTheScreen();
 
+    await press('Show code');
+    await screen.findByLabelText('QR code for the other phone');
     await press('Send to an iPhone or computer');
     await screen.findByLabelText('QR code for the other device');
     await emit('onVisitorUpdate', visitor({ state: 'allowed' }));

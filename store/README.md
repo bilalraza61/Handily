@@ -10,11 +10,11 @@ Everything to copy into [Play Console](https://play.google.com/console) for Hand
 
 **Short description** (80 characters at most)
 
-> Send photos, videos and files to a nearby phone over Wi-Fi. No account or ads.
+> Send files over Wi-Fi to Android, iPhone and computers. No account or ads.
 
 **Full description** (4,000 characters at most)
 
-> Handily sends files from one Android phone to another over your Wi-Fi. It doesn't use mobile data, and the files don't go through any website.
+> Handily sends files over your Wi-Fi, from one Android phone to another and to or from an iPhone or computer. It doesn't use mobile data, and the files don't go through any website on the internet.
 >
 > How it works
 > 1. On your phone, tap Send and pick your files. Handily shows a code.
@@ -42,7 +42,7 @@ Everything to copy into [Play Console](https://play.google.com/console) for Hand
 
 - App icon: `icon.png`
 - Feature graphic: `feature-graphic.png`
-- Phone screenshots: `screenshot-1.png` to `screenshot-5.png`
+- Phone screenshots: `screenshot-1.png` to `screenshot-7.png`
 
 **Category:** Tools
 

@@ -1,6 +1,6 @@
 # Handily: File Share
 
-Hand files to the phone next to you. Pick them, show a code, and the other phone scans it. The files go straight from one phone to the other over Wi-Fi, without an account, a cloud or an internet connection.
+Hand files to the phone next to you. Pick them, show a code, and the other phone scans it. An iPhone or a computer can join in too, through its browser. The files go straight from one device to the other over Wi-Fi, without an account, a cloud or an internet connection.
 
 ## Download
 
@@ -32,7 +32,13 @@ It runs on Android 7.0 and later, so an old phone and a new one can swap files. 
 
 ### With an iPhone or a computer
 
-To send, pick your files and tap **Send to an iPhone or computer**. To receive, tap **Receive** and then **From an iPhone or computer**. An iPhone or iPad scans the QR code with its camera. On a computer, type the short address into the browser, and then the 6-digit code. Tap **Allow** on the phone, and the page opens.
+To send, pick your files, tap **Show code** and then **Send to an iPhone or computer**. To receive, tap **Receive** and then **From an iPhone or computer**. An iPhone or iPad scans the QR code with its camera. On a computer, type the short address into the browser, and then the 6-digit code. Tap **Allow** on the phone, and the page opens.
+
+<p>
+  <img src="docs/browser-code.png" width="200" alt="QR code for an iPhone, with an address and a code for computers below it" />
+  <img src="docs/browser-page.png" width="200" alt="The page on an iPhone, with files to download and a button to send some" />
+  <img src="docs/browser-connected.png" width="200" alt="The Android phone, connected to an iPhone, with files that were sent and received" />
+</p>
 
 The page needs to stay open while it sends. Files that an iPhone loads end up in the Files app. Use this at home or on your own hotspot, not on public Wi-Fi.
 
