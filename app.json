@@ -2,7 +2,7 @@
   "expo": {
     "name": "Handily",
     "slug": "handily",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "scheme": "handily",
     "platforms": ["android"],
     "orientation": "portrait",
@@ -10,7 +10,7 @@
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.bilaldev61.handily",
-      "versionCode": 4,
+      "versionCode": 5,
       "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#FFB81C",

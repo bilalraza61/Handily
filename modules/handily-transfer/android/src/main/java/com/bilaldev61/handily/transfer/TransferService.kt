@@ -1,13 +1,16 @@
 package com.bilaldev61.handily.transfer
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -38,6 +41,7 @@ class TransferService : Service() {
         ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
       )
       wifiLock.acquire()
+      running = this
     } catch (_: IllegalStateException) {
       // The person left the app in this very moment, and Android no longer allows it. See start().
       stopSelf()
@@ -45,7 +49,10 @@ class TransferService : Service() {
     return START_NOT_STICKY
   }
 
-  override fun onDestroy() = wifiLock.release()
+  override fun onDestroy() {
+    running = null
+    wifiLock.release()
+  }
 
   private fun notification(text: String?): Notification {
     NotificationManagerCompat.from(this).createNotificationChannel(
@@ -58,6 +65,7 @@ class TransferService : Service() {
     }
     return NotificationCompat.Builder(this, CHANNEL_ID)
       .setSmallIcon(R.drawable.ic_handily_notification)
+      .setColor(SUN)
       .setContentTitle(text)
       .setContentIntent(openApp)
       .setOngoing(true)
@@ -70,6 +78,10 @@ class TransferService : Service() {
     private const val NOTIFICATION_ID = 1
     private const val EXTRA_TEXT = "text"
     private const val AWAKE_MS = 30_000L
+    private const val SUN = 0xFFFFB81C.toInt()
+
+    /** Only used on the main thread. */
+    private var running: TransferService? = null
 
     /**
      * Uses startService and not startForegroundService: a small transfer can be over before the service comes up,
@@ -80,6 +92,13 @@ class TransferService : Service() {
         context.startService(Intent(context, TransferService::class.java).putExtra(EXTRA_TEXT, text))
       } catch (_: IllegalStateException) {
         // The app is in the background already. The transfer still works for as long as Android lets it run.
+      }
+    }
+
+    /** Changes the text while the service runs. Starting it again could fail, because the app may be in the background. */
+    fun update(text: String) {
+      Handler(Looper.getMainLooper()).post {
+        running?.run { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text)) }
       }
     }
 

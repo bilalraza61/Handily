@@ -147,6 +147,7 @@ class HandilyTransferModule : Module() {
     thread { codeKey.prepare() }
     val listener = Tls.listen()
     val throttle = ConcurrentHashMap<String, Long>()
+    val receiving = mutableSetOf<String>() // The server reports one update at a time.
     val server = OfferServer(
       serverSocket = listener.socket,
       certificate = listener.certificate,
@@ -156,6 +157,11 @@ class HandilyTransferModule : Module() {
       clock = SystemClock::elapsedRealtime,
       onCodeExpired = ::reportExpiredCode,
     ) { update ->
+      val wasSending = receiving.isNotEmpty()
+      if (update.state == ReceiverState.RECEIVING) receiving += update.id else receiving -= update.id
+      if (receiving.isNotEmpty() != wasSending && offer != null) {
+        TransferService.update(if (wasSending) READY_TO_SEND else "Sending files")
+      }
       val now = SystemClock.elapsedRealtime()
       val isProgress = update.state == ReceiverState.RECEIVING && update.sentFiles < files.size
       if (isProgress && now - (throttle[update.id] ?: 0L) < EVENT_INTERVAL_MS) return@OfferServer
@@ -165,7 +171,7 @@ class HandilyTransferModule : Module() {
     }
     server.start()
     offer = server
-    TransferService.start(context, "Ready to send")
+    TransferService.start(context, READY_TO_SEND)
     return mapOf("hosts" to hosts, "port" to listener.socket.localPort, "token" to token)
   }
 
@@ -334,5 +340,6 @@ class HandilyTransferModule : Module() {
 
     /** Every event draws the progress anew, which is a lot of work for a cheap phone. */
     const val EVENT_INTERVAL_MS = 250L
+    const val READY_TO_SEND = "Ready to send"
   }
 }
