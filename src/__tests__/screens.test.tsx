@@ -1,4 +1,5 @@
 import type { Address, IncomingTransfer, Receiver, Visitor } from '@modules/handily-transfer';
+import { router } from 'expo-router';
 import { act, configure, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { Alert, Linking, PermissionsAndroid, Platform } from 'react-native';
 
@@ -575,6 +576,54 @@ describe('sharing with a browser', () => {
     expect(mockNative.answerVisitor).toHaveBeenLastCalledWith('v', false);
     await emit('onVisitorUpdate', visitor({ state: 'refused' }));
     expect(screen.getByLabelText('QR code for the other device')).toBeOnTheScreen();
+  });
+
+  it('can be reached right after picking files, and leads back to them', async () => {
+    mockNative.pickFiles.mockResolvedValue(photos);
+    await open('/send');
+    expect(screen.queryByRole('button', { name: 'Send to an iPhone or computer' })).not.toBeOnTheScreen();
+    await press('Photos and videos');
+    await screen.findByText('2 files, 4 MB');
+    await press('Send to an iPhone or computer');
+    expect(await screen.findByLabelText('QR code for the other device')).toBeOnTheScreen();
+    expect(mockNative.startOffer).not.toHaveBeenCalled();
+
+    await act(() => router.back());
+    expect(await screen.findByText('2 files, 4 MB')).toBeOnTheScreen();
+    expect(mockNative.stopBrowserShare).toHaveBeenCalled();
+  });
+
+  it('puts the files away after they were sent, but keeps them if nothing happened', async () => {
+    mockNative.pickFiles.mockResolvedValue(photos);
+    await open('/');
+    await press('Send');
+    await press('Photos and videos');
+    await screen.findByText('2 files, 4 MB');
+
+    await press('Send to an iPhone or computer');
+    await screen.findByLabelText('QR code for the other device');
+    await emit('onVisitorUpdate', visitor({ state: 'allowed' }));
+    await press('Done');
+    expect(await screen.findByText('2 files, 4 MB')).toBeOnTheScreen();
+
+    await press('Send to an iPhone or computer');
+    await screen.findByLabelText('QR code for the other device');
+    await emit('onVisitorUpdate', visitor({ state: 'allowed' }));
+    await emit('onBrowserFile', { visitorId: 'v', visitorName: 'iPhone', name: 'film.mp4', size: 3_000_000, uri: null });
+    await press('Done');
+    expect(await screen.findByRole('button', { name: 'Receive' })).toBeOnTheScreen();
+    await press('Send');
+    expect(await screen.findByText('What do you want to send?')).toBeOnTheScreen();
+  });
+
+  it('goes home after receiving', async () => {
+    await open('/browser?receive=1');
+    await screen.findByText('Ready to receive files');
+    await emit('onVisitorUpdate', visitor({ state: 'allowed' }));
+    const file = { visitorId: 'v', visitorName: 'iPhone', name: 'cat.heic', size: 5, uri: 'content://downloads/1' };
+    await emit('onBrowserFile', file);
+    await press('Done');
+    expect(await screen.findByRole('button', { name: 'Receive' })).toBeOnTheScreen();
   });
 
   it('receives without any files to send', async () => {

@@ -23,6 +23,7 @@ import { filled, GUTTER, usePalette, type Palette } from '@/theme';
 /** For devices without this app: shows the way to a page in their browser, and what happens there. */
 export default function Browser() {
   useKeepAwake();
+  const router = useRouter();
   const palette = usePalette();
   const outbox = useOutbox();
   // Set when the person has no files to send.
@@ -54,12 +55,21 @@ export default function Browser() {
     return <Question visitor={asking} canGetFiles={files.length > 0} palette={palette} onAnswer={answer} />;
   }
 
+  const finish = () => {
+    const hasSent = moved.some(({ uri }) => uri === null);
+    // Other files have been shared to this app in the meantime, or nothing has happened yet.
+    if (moved.length === 0 || (hasSent && outbox.files !== files)) return router.back();
+    if (hasSent) outbox.replace([]);
+    router.dismissTo('/');
+  };
+
   if (connected.length > 0 && !wantsMore) {
     return (
       <Connected
         visitors={connected}
         moved={moved}
         palette={palette}
+        onDone={finish}
         onConnectMore={share.status === 'ready' ? () => setWantsMore(true) : undefined}
       />
     );
@@ -166,12 +176,12 @@ type ConnectedProps = {
   visitors: Visitor[];
   moved: BrowserFile[];
   palette: Palette;
+  onDone: () => void;
   /** Not there once the link has expired. */
   onConnectMore?: () => void;
 };
 
-function Connected({ visitors, moved, palette, onConnectMore }: ConnectedProps) {
-  const router = useRouter();
+function Connected({ visitors, moved, palette, onDone, onConnectMore }: ConnectedProps) {
   const { bottom } = useSafeAreaInsets();
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
@@ -198,7 +208,7 @@ function Connected({ visitors, moved, palette, onConnectMore }: ConnectedProps) 
         ))}
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: bottom + 16 }]}>
-        <Button label="Done" palette={palette} onPress={() => router.back()} />
+        <Button label="Done" palette={palette} onPress={onDone} />
         {onConnectMore && (
           <Button label="Connect another device" kind="quiet" palette={palette} onPress={onConnectMore} />
         )}

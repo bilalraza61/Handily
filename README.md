@@ -4,9 +4,9 @@ Hand files to the phone next to you. Pick them, show a code, and the other phone
 
 ## Download
 
-**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.2.3/Handily.apk)** (26 MB, for Android 7.0 or newer)
+**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.3.0/Handily.apk)** (26 MB, for Android 7.0 or newer)
 
-Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.2.3) has every step and says what has been tested so far.
+Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.3.0) has every step and says what has been tested so far.
 
 <p>
   <img src="docs/home.png" width="200" alt="Home screen with one half to receive and one to send" />
@@ -26,15 +26,13 @@ Tap the link on your phone, then open the downloaded file to install it. If Andr
 - Keeps going while you use another app or the screen is off.
 - Takes files from the share menu of any other app.
 - Encrypts everything on the way between two phones with Handily.
-- Swaps files with an iPhone, iPad, Mac or PC through a page in its browser, without an app there. This way is not encrypted. It comes with version 1.3, which is still being tested.
+- Swaps files with an iPhone, iPad, Mac or PC through a page in its browser, without an app there. This way is not encrypted.
 
 It runs on Android 7.0 and later, so an old phone and a new one can swap files. Both devices need to be on the same Wi-Fi. A hotspot on one of them works too.
 
 ### With an iPhone or a computer
 
-This comes with version 1.3 and is not in the download above yet.
-
-To send, pick your files, tap **Show code** and then **Send to an iPhone or computer**. To receive, tap **Receive** and then **From an iPhone or computer**. An iPhone or iPad scans the QR code with its camera. On a computer, type the short address into the browser, and then the 6-digit code. Tap **Allow** on the phone, and the page opens.
+To send, pick your files and tap **Send to an iPhone or computer**. To receive, tap **Receive** and then **From an iPhone or computer**. An iPhone or iPad scans the QR code with its camera. On a computer, type the short address into the browser, and then the 6-digit code. Tap **Allow** on the phone, and the page opens.
 
 The page needs to stay open while it sends. Files that an iPhone loads end up in the Files app. Use this at home or on your own hotspot, not on public Wi-Fi.
 

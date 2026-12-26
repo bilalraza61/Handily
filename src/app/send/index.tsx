@@ -17,7 +17,7 @@ import { filled, GUTTER, usePalette } from '@/theme';
 const PHOTOS_AND_VIDEOS = ['image/*', 'video/*'];
 
 /** On a split screen there is no room left for the files if the buttons stay in place. */
-const ROOMY_HEIGHT = 480;
+const ROOMY_HEIGHT = 536;
 
 export default function ChooseFiles() {
   const router = useRouter();
@@ -89,6 +89,14 @@ export default function ChooseFiles() {
               {formatFiles(files)}
             </AppText>
             <Button label="Show code" palette={filled} onPress={() => router.push('/send/offer')} />
+            <View style={styles.browser}>
+              <Button
+                label="Send to an iPhone or computer"
+                kind="quiet"
+                palette={filled}
+                onPress={() => router.push('/browser')}
+              />
+            </View>
           </View>
         </View>
       )}
@@ -119,4 +127,5 @@ const styles = StyleSheet.create({
   },
   // Takes a second line on a narrow screen. Only very large text moves the button below it.
   count: { flexGrow: 1, flexShrink: 1 },
+  browser: { width: '100%' },
 });
