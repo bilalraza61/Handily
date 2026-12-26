@@ -16,11 +16,15 @@ import { filled, GUTTER, usePalette } from '@/theme';
 
 const PHOTOS_AND_VIDEOS = ['image/*', 'video/*'];
 
+/** On a split screen there is no room left for the files if the buttons stay in place. */
+const ROOMY_HEIGHT = 480;
+
 export default function ChooseFiles() {
   const router = useRouter();
   const palette = usePalette();
   const { bottom } = useSafeAreaInsets();
-  const { width, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
+  const isRoomy = height >= ROOMY_HEIGHT;
   const { files, add, remove } = useOutbox();
 
   const pick = async (types: string[]) => {
@@ -46,6 +50,7 @@ export default function ChooseFiles() {
       <FlatList
         data={files}
         keyExtractor={(file) => file.uri}
+        style={isRoomy && styles.files}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <AppText variant="title" color={palette.text} accessibilityRole="header" style={styles.title}>
@@ -67,8 +72,13 @@ export default function ChooseFiles() {
             }
           />
         )}
-        ListFooterComponent={sources}
+        ListFooterComponent={isRoomy ? undefined : sources}
       />
+      {isRoomy && (
+        <View style={styles.sources}>
+          <View style={files.length > 0 && [styles.edge, { borderTopColor: palette.line }]}>{sources}</View>
+        </View>
+      )}
       {files.length > 0 && (
         <View>
           <View style={styles.surface}>
@@ -88,7 +98,11 @@ export default function ChooseFiles() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  list: { paddingHorizontal: GUTTER, paddingBottom: 24 },
+  // Only as tall as the files, so that the buttons follow the last one until they reach the footer.
+  files: { flexGrow: 0 },
+  list: { paddingHorizontal: GUTTER },
+  sources: { flexGrow: 1, paddingHorizontal: GUTTER, paddingBottom: 12 },
+  edge: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: -StyleSheet.hairlineWidth },
   title: { marginTop: 8, marginBottom: 16 },
   remove: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -15 },
   pressed: { opacity: 0.5 },
