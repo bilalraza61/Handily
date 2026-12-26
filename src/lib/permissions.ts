@@ -33,6 +33,12 @@ export async function askToNotify(): Promise<void> {
   }
 }
 
+/** Whether this app may save files without asking first. */
+export async function maySaveFiles(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Platform.Version >= ANDROID_10) return true;
+  return PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);
+}
+
 /** Up to Android 9, people decide whether an app may save to Downloads. Later versions always allow it. */
 export async function askToSaveFiles(): Promise<boolean> {
   if (Platform.OS !== 'android' || Platform.Version >= ANDROID_10) return true;

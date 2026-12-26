@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <title>Handily</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/page.css" />
+    <script src="/page.js" defer></script>
+  </head>
+  <body>
+    <main id="message" class="sun">
+      <p class="brand">Handily</p>
+      <div aria-live="polite">
+        <h1 id="message-title">Connecting</h1>
+        <p id="message-text"></p>
+        <p id="number" hidden></p>
+      </div>
+      <form id="code-form" hidden>
+        <label for="code">6-digit code</label>
+        <input id="code" inputmode="numeric" autocomplete="off" maxlength="7" required />
+        <p id="code-error" role="alert"></p>
+        <button>Connect</button>
+      </form>
+      <noscript><p>Turn on JavaScript in this browser, then load the page again.</p></noscript>
+    </main>
+
+    <main id="share" hidden>
+      <section id="download" class="sun">
+        <p class="brand">Handily</p>
+        <h1 id="download-title"></h1>
+        <ul id="files"></ul>
+        <a id="all" class="button" hidden download>Download all as a zip</a>
+        <p id="where"></p>
+      </section>
+      <svg id="wave" viewBox="0 0 400 24" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 0h400v10c-50 18-100 18-200 4S50-2 0 14z" />
+      </svg>
+      <section id="upload">
+        <h1 id="upload-title"></h1>
+        <p>Keep this page open until everything is sent.</p>
+        <ul id="uploads" aria-live="polite"></ul>
+        <input id="picker" type="file" multiple hidden />
+        <button id="pick">Choose files</button>
+      </section>
+      <p id="safety">Files travel over your Wi-Fi without encryption. Use this at home or on your own hotspot, not on public Wi-Fi.</p>
+    </main>
+  </body>
+</html>

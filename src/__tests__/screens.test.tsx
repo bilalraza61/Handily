@@ -1,4 +1,4 @@
-import type { Address, IncomingTransfer, Receiver } from '@modules/handily-transfer';
+import type { Address, IncomingTransfer, Receiver, Visitor } from '@modules/handily-transfer';
 import { act, configure, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { Alert, Linking, PermissionsAndroid, Platform } from 'react-native';
 
@@ -16,6 +16,9 @@ const mockNative = {
   },
   startOffer: jest.fn(),
   stopOffer: jest.fn(),
+  startBrowserShare: jest.fn(),
+  answerVisitor: jest.fn(),
+  stopBrowserShare: jest.fn(),
   getHosts: jest.fn(),
   openTransfer: jest.fn(),
   receiveFiles: jest.fn(),
@@ -514,5 +517,90 @@ describe('history', () => {
     await open('/history');
     await fireEvent.press(await screen.findByRole('button', { name: 'Privacy policy' }));
     expect(openURL).toHaveBeenCalledWith('https://github.com/bilalraza61/Handily/blob/master/PRIVACY.md');
+  });
+});
+
+describe('sharing with a browser', () => {
+  const visitor = (changes: Partial<Visitor>): Visitor => ({
+    id: 'v',
+    name: 'iPhone',
+    number: 42,
+    state: 'asking',
+    movement: null,
+    ...changes,
+  });
+
+  beforeEach(() => {
+    const browserAddress = { hosts: ['192.168.1.23'], port: 8080, key: 'abc', code: '123456' };
+    mockNative.startBrowserShare.mockResolvedValue(browserAddress);
+  });
+
+  it('offers the picked files, asks about the device and shows what happens', async () => {
+    mockNative.pickFiles.mockResolvedValue(photos);
+    await open('/');
+    await press('Send');
+    await press('Photos and videos');
+    await screen.findByText('2 files, 4 MB');
+    await press('Show code');
+    await screen.findByLabelText('QR code for the other phone');
+    await press('Send to an iPhone or computer');
+    expect(await screen.findByLabelText('QR code for the other device')).toBeOnTheScreen();
+    expect(mockNative.startBrowserShare).toHaveBeenCalledWith(photos.map(({ uri }) => uri), true);
+    expect(mockNative.stopOffer).toHaveBeenCalled();
+    expect(screen.getByText('http://192.168.1.23:8080')).toBeOnTheScreen();
+    expect(screen.getByText('123 456')).toBeOnTheScreen();
+
+    await emit('onVisitorUpdate', visitor({}));
+    expect(screen.getByText('42')).toBeOnTheScreen();
+    await press('Allow');
+    expect(mockNative.answerVisitor).toHaveBeenCalledWith('v', true);
+
+    const movement = { direction: 'sending' as const, name: 'film.mp4', bytes: 1_500_000, size: 3_000_000 };
+    await emit('onVisitorUpdate', visitor({ state: 'allowed', movement }));
+    expect(screen.getByRole('progressbar', { name: 'film.mp4' })).toHaveAccessibilityValue({ now: 50 });
+
+    const file = { visitorId: 'v', visitorName: 'iPhone', name: 'film.mp4', size: 3_000_000, uri: null };
+    await emit('onBrowserFile', file);
+    await emit('onBrowserFile', file); // Loaded twice, but only worth one line in the history.
+    await emit('onBrowserFile', { ...file, name: 'cat.heic', uri: 'content://downloads/1' });
+    await emit('onVisitorUpdate', visitor({ state: 'allowed' }));
+    expect(screen.getByText('Received from iPhone, 3 MB')).toBeOnTheScreen();
+    const history = await loadHistory();
+    expect(history.map(({ direction, peer, files }) => [direction, peer, files.length])).toEqual([
+      ['received', 'iPhone', 1],
+      ['sent', 'iPhone', 1],
+    ]);
+
+    await press('Disconnect');
+    expect(mockNative.answerVisitor).toHaveBeenLastCalledWith('v', false);
+    await emit('onVisitorUpdate', visitor({ state: 'refused' }));
+    expect(screen.getByLabelText('QR code for the other device')).toBeOnTheScreen();
+  });
+
+  it('receives without any files to send', async () => {
+    await open('/receive');
+    await press('From an iPhone or computer');
+    expect(await screen.findByText('Ready to receive files')).toBeOnTheScreen();
+    expect(mockNative.startBrowserShare).toHaveBeenCalledWith([], true);
+  });
+
+  it('makes a new link after the old one has expired, but not while a device is connected', async () => {
+    await open('/browser?receive=1');
+    await screen.findByText('Ready to receive files');
+    await emit('onVisitorUpdate', visitor({ state: 'allowed' }));
+    await emit('onJoinExpired');
+    expect(screen.getByText('Connected to iPhone')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Connect another device' })).not.toBeOnTheScreen();
+
+    await emit('onVisitorUpdate', visitor({ state: 'refused' }));
+    await press('Make a new code');
+    expect(await screen.findByText('Ready to receive files')).toBeOnTheScreen();
+    expect(mockNative.startBrowserShare).toHaveBeenCalledTimes(2);
+  });
+
+  it('explains what to do without Wi-Fi', async () => {
+    mockNative.startBrowserShare.mockRejectedValue(failure('ERR_NO_LOCAL_NETWORK'));
+    await open('/browser?receive=1');
+    expect(await screen.findByText('Not connected to Wi-Fi')).toBeOnTheScreen();
   });
 });

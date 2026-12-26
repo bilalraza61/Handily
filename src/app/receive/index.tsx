@@ -62,6 +62,12 @@ function Scanner() {
           palette={{ ...ON_CAMERA, button: '#FFFFFF', buttonText: '#1B1842' }}
           onPress={() => router.push('/receive/type')}
         />
+        <Button
+          label="From an iPhone or computer"
+          kind="quiet"
+          palette={ON_CAMERA}
+          onPress={() => router.replace('/browser?receive=1')}
+        />
       </View>
     </View>
   );
@@ -106,6 +112,12 @@ function CameraRequest({ onAllow }: { onAllow: () => void }) {
           kind="quiet"
           palette={palette}
           onPress={() => router.push('/receive/type')}
+        />
+        <Button
+          label="From an iPhone or computer"
+          kind="quiet"
+          palette={palette}
+          onPress={() => router.replace('/browser?receive=1')}
         />
       </View>
     </View>

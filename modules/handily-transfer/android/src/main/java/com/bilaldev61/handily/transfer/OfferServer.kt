@@ -354,7 +354,7 @@ internal class OfferServer(
   }
 }
 
-private fun InputStream.skipFully(count: Long) {
+internal fun InputStream.skipFully(count: Long) {
   var left = count
   while (left > 0) {
     val skipped = skip(left)

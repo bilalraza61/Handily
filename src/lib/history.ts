@@ -63,6 +63,13 @@ export function saveSent(peer: string, files: LocalFile[], progress: number, isD
   );
 }
 
+/** Notes the files that a browser has loaded or sent so far. Replaces the last note about the same visit. */
+export function saveVisit(id: string, peer: string, direction: HistoryEntry['direction'], files: HistoryFile[]) {
+  const time = Date.now();
+  const entry = { id, peer, direction, time, files: files.slice(0, MAX_FILES_PER_ENTRY) };
+  return change((entries) => [entry, ...entries.filter((old) => old.id !== id)].slice(0, MAX_ENTRIES));
+}
+
 export function canContinue({ stopped, time }: HistoryEntry, now = Date.now()): boolean {
   return stopped !== undefined && now - time < CONTINUES_FOR_MS;
 }

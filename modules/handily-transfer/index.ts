@@ -43,6 +43,36 @@ export type UnfinishedTransfer = {
   files: { name: string; size: number | null; uri: string | null }[];
 };
 
+/** How a browser on the same network finds the page of this phone. */
+export type BrowserAddress = {
+  hosts: string[];
+  port: number;
+  /** Goes into the QR code. */
+  key: string;
+  /** Six digits, for people who type the address. */
+  code: string;
+};
+
+/** A device that has opened the page. */
+export type Visitor = {
+  id: string;
+  /** Such as "iPhone". Browsers do not tell more. */
+  name: string;
+  /** Also shown on the other device while it is asking. */
+  number: number;
+  state: 'asking' | 'allowed' | 'refused';
+  movement: { direction: 'sending' | 'receiving'; name: string; bytes: number; size: number | null } | null;
+};
+
+/** A file that is complete. `uri` is null for the ones this phone sent. */
+export type BrowserFile = {
+  visitorId: string;
+  visitorName: string;
+  name: string;
+  size: number | null;
+  uri: string | null;
+};
+
 /** The `code` of errors that these functions reject with. */
 export type TransferErrorCode =
   | 'ERR_NO_LOCAL_NETWORK'
@@ -67,12 +97,25 @@ type Events = {
   onReceiveProgress(progress: ReceiveProgress): void;
   /** Another app shared files while this one was already running. Fetch them with `takeSharedFiles`. */
   onFilesShared(): void;
+  onVisitorUpdate(visitor: Visitor): void;
+  onBrowserFile(file: BrowserFile): void;
+  /** No more devices can join, after 10 minutes or 5 wrong codes. Those that have joined can go on. */
+  onJoinExpired(): void;
 };
 
 declare class HandilyTransfer extends NativeModule<Events> {
   /** Offers files to phones on the same network until `stopOffer` or `onCodeExpired`. Replaces an offer that is still open. */
   startOffer(uris: string[]): Promise<Address>;
   stopOffer(): Promise<void>;
+  /**
+   * Opens a page for browsers on the same network, until `stopBrowserShare`. It offers the files, and takes files for
+   * this phone if `canReceive` is true. Unlike all other transfers, this one is not encrypted.
+   */
+  startBrowserShare(uris: string[], canReceive: boolean): Promise<BrowserAddress>;
+  /** Lets a device in that is asking, or keeps it out. Also disconnects one that was allowed before. */
+  answerVisitor(id: string, isAllowed: boolean): Promise<void>;
+  stopBrowserShare(): Promise<void>;
+
   /** This phone's current local addresses. They change when it joins another network or opens a hotspot. */
   getHosts(): Promise<string[]>;
 

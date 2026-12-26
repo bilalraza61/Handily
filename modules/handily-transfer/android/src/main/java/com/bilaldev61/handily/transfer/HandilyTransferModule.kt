@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
+import java.net.ServerSocket
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
@@ -42,6 +44,9 @@ class HandilyTransferModule : Module() {
   private var offer: OfferServer? = null
 
   @Volatile
+  private var browser: BrowserServer? = null
+
+  @Volatile
   private var incoming: IncomingTransfer? = null
   private var sharedUris = emptyList<Uri>()
 
@@ -51,7 +56,7 @@ class HandilyTransferModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("HandilyTransfer")
 
-    Events("onReceiverUpdate", "onCodeExpired", "onReceiveProgress", "onFilesShared")
+    Events("onReceiverUpdate", "onCodeExpired", "onReceiveProgress", "onFilesShared", "onVisitorUpdate", "onBrowserFile", "onJoinExpired")
 
     AsyncFunction("startOffer") Coroutine { uris: List<String> ->
       withContext(offerQueue) { failing { startOffer(uris.map(Uri::parse)) } }
@@ -59,6 +64,18 @@ class HandilyTransferModule : Module() {
 
     AsyncFunction("stopOffer") Coroutine { ->
       withContext(offerQueue) { stopOffer() }
+    }
+
+    AsyncFunction("startBrowserShare") Coroutine { uris: List<String>, canReceive: Boolean ->
+      withContext(offerQueue) { failing { startBrowserShare(uris.map(Uri::parse), canReceive) } }
+    }
+
+    AsyncFunction("answerVisitor") Coroutine { id: String, isAllowed: Boolean ->
+      withContext(offerQueue) { browser?.answer(id, isAllowed) }
+    }
+
+    AsyncFunction("stopBrowserShare") Coroutine { ->
+      withContext(offerQueue) { stopBrowserShare() }
     }
 
     AsyncFunction("getHosts") { network.addresses() }
@@ -129,6 +146,7 @@ class HandilyTransferModule : Module() {
     OnDestroy {
       thread {
         stopOffer()
+        stopBrowserShare()
         incoming?.close()
       }
     }
@@ -177,7 +195,7 @@ class HandilyTransferModule : Module() {
 
   private fun reportExpiredCode(mayFinish: Boolean) {
     // The offer has closed itself unless a phone may still need it.
-    if (offer?.closed == true && incoming == null) TransferService.stop(context)
+    if (offer?.closed == true && browser == null && incoming == null) TransferService.stop(context)
     sendEvent("onCodeExpired", mapOf("mayFinish" to mayFinish))
   }
 
@@ -186,6 +204,86 @@ class HandilyTransferModule : Module() {
     offer = null
     stopServiceWhenIdle()
   }
+
+  private fun startBrowserShare(uris: List<Uri>, canReceive: Boolean): Map<String, Any> {
+    stopBrowserShare()
+    val hosts = network.addresses()
+    if (hosts.isEmpty()) throw TransferException(Failure.NO_LOCAL_NETWORK)
+
+    val files = uris.filter(storage::mayRead).map(storage::describe)
+    require(files.isNotEmpty() || canReceive) { "There is nothing to do for a browser" }
+    val ready = if (files.isEmpty()) "Ready to receive" else READY_TO_SEND
+    val throttle = ConcurrentHashMap<String, Long>()
+    val moving = ConcurrentHashMap<String, Movement>()
+    var lastText = ready
+    val socket = listenForBrowsers()
+    val server = BrowserServer(
+      serverSocket = socket,
+      deviceName = deviceName(),
+      files = files.map { OfferedFile(it.name, it.size) { storage.open(it.uri) } },
+      inbox = if (canReceive) Inbox({ storage.downloads }, { storage.freeBytes }) else null,
+      fonts = ::openFont,
+      clock = SystemClock::elapsedRealtime,
+      onJoinExpired = { sendEvent("onJoinExpired") },
+      onFile = { file ->
+        sendEvent(
+          "onBrowserFile",
+          mapOf(
+            "visitorId" to file.visitor.id,
+            "visitorName" to file.visitor.name,
+            "name" to file.name,
+            "size" to file.size?.toDouble(),
+            "uri" to file.uri,
+          ),
+        )
+      },
+    ) { update ->
+      val wasMoving = moving.containsKey(update.id)
+      update.movement?.let { moving[update.id] = it } ?: moving.remove(update.id)
+      val text = moving.values.firstOrNull()?.let { if (it.isSending) "Sending files" else "Receiving files" } ?: ready
+      synchronized(throttle) {
+        if (text != lastText && browser != null) TransferService.update(text)
+        lastText = text
+      }
+      val now = SystemClock.elapsedRealtime()
+      if (update.movement != null) {
+        TransferService.keepAwake(context)
+        if (wasMoving && now - (throttle[update.id] ?: 0L) < EVENT_INTERVAL_MS) return@BrowserServer
+      }
+      throttle[update.id] = now
+      sendEvent("onVisitorUpdate", update.toMap())
+    }
+    server.start()
+    browser = server
+    TransferService.start(context, ready)
+    return mapOf("hosts" to hosts, "port" to socket.localPort, "key" to server.key, "code" to server.code)
+  }
+
+  private fun stopBrowserShare() {
+    browser?.close()
+    browser = null
+    stopServiceWhenIdle()
+  }
+
+  /** People may have to type the port, so it should be a short one. */
+  private fun listenForBrowsers(): ServerSocket {
+    for (port in BROWSER_PORTS) {
+      try {
+        return ServerSocket(port)
+      } catch (_: IOException) {
+        // Another app has it.
+      }
+    }
+    return ServerSocket(0)
+  }
+
+  private fun openFont(name: String): InputStream? =
+    if (name !in BROWSER_FONTS) null
+    else try {
+      context.assets.open("fonts/$name")
+    } catch (_: IOException) {
+      null // The page then uses one that the browser has.
+    }
 
   private fun createTransfer(hosts: List<String>, port: Int, token: Int): IncomingTransfer {
     var lastEvent = 0L
@@ -225,6 +323,7 @@ class HandilyTransferModule : Module() {
   }
 
   private fun cleanUp() {
+    if (browser != null) return // It would take away what a browser is sending.
     try {
       unfinished.clean()
     } catch (_: RuntimeException) {
@@ -255,12 +354,12 @@ class HandilyTransferModule : Module() {
       }
       return transfer.receive().map { mapOf("name" to it.name, "size" to it.size.toDouble(), "uri" to it.uri) }
     } finally {
-      if (offer == null) TransferService.stop(context)
+      if (offer == null && browser == null) TransferService.stop(context)
     }
   }
 
   private fun stopServiceWhenIdle() {
-    if (offer == null && incoming == null) TransferService.stop(context)
+    if (offer == null && browser == null && incoming == null) TransferService.stop(context)
   }
 
   private fun openFile(uri: Uri) {
@@ -334,7 +433,25 @@ class HandilyTransferModule : Module() {
     "sentFiles" to sentFiles,
   )
 
+  private fun VisitorUpdate.toMap() = mapOf(
+    "id" to id,
+    "name" to name,
+    "number" to number,
+    "state" to state.name.lowercase(),
+    "movement" to movement?.let {
+      mapOf(
+        "direction" to if (it.isSending) "sending" else "receiving",
+        "name" to it.name,
+        "bytes" to it.bytes.toDouble(),
+        "size" to it.size?.toDouble(),
+      )
+    },
+  )
+
   private companion object {
+    val BROWSER_PORTS = listOf(8080, 8081, 8888)
+    val BROWSER_FONTS = setOf("AtkinsonHyperlegibleNext_400Regular.ttf", "AtkinsonHyperlegibleNext_800ExtraBold.ttf")
+
     /** 26 bits, which is what the code has room for. See `src/lib/code.ts`. */
     const val TOKENS = 1 shl 26
 

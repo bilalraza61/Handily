@@ -46,6 +46,7 @@ function useSharedFiles() {
     }
     // The code on that screen is for other files. If someone is receiving them, going back asks first.
     if (pathname === '/send/offer') router.back();
+    else if (pathname === '/browser') router.dismissTo('/send');
     else router.navigate('/send');
   });
 

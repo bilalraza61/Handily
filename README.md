@@ -25,9 +25,18 @@ Tap the link on your phone, then open the downloaded file to install it. If Andr
 - Continues a transfer that stopped from History, for up to a week and even after the app was closed.
 - Keeps going while you use another app or the screen is off.
 - Takes files from the share menu of any other app.
-- Encrypts everything on the way.
+- Encrypts everything on the way between two phones with Handily.
+- Swaps files with an iPhone, iPad, Mac or PC through a page in its browser, without an app there. This way is not encrypted. It comes with version 1.3, which is still being tested.
 
-It runs on Android 7.0 and later, so an old phone and a new one can swap files. Both phones need Handily, and they need to be on the same Wi-Fi. A hotspot on one of them works too.
+It runs on Android 7.0 and later, so an old phone and a new one can swap files. Both devices need to be on the same Wi-Fi. A hotspot on one of them works too.
+
+### With an iPhone or a computer
+
+This comes with version 1.3 and is not in the download above yet.
+
+To send, pick your files, tap **Show code** and then **Send to an iPhone or computer**. To receive, tap **Receive** and then **From an iPhone or computer**. An iPhone or iPad scans the QR code with its camera. On a computer, type the short address into the browser, and then the 6-digit code. Tap **Allow** on the phone, and the page opens.
+
+The page needs to stay open while it sends. Files that an iPhone loads end up in the Files app. Use this at home or on your own hotspot, not on public Wi-Fi.
 
 ## Run it
 
@@ -74,9 +83,13 @@ cd android && ./gradlew :handily-transfer:testDebugUnitTest   # the transfer its
 
 The sending phone opens a port and shows a code that holds its local address, the port and a secret number. The receiving phone connects, shows what is on offer and downloads it once you accept. File data never passes through JavaScript, so speed depends on the Wi-Fi and large files don't slow down the interface.
 
+For devices without Handily, `BrowserServer.kt` is a small web server. Its page is in `modules/handily-transfer/android/src/main/resources/handily-browser`.
+
 `Wire.kt` describes the messages both phones exchange, and `src/lib/code.ts` the format of the code.
 
 ### Security
+
+Between two phones with Handily:
 
 - The connection uses TLS 1.3 with a certificate made for that one transfer. If one of the phones is older than Android 10, it's TLS 1.2.
 - Both phones prove that they know the code before anything is shown or sent, using SPAKE2 ([RFC 9382](https://www.rfc-editor.org/rfc/rfc9382.html)). The proof is tied to the certificate, so someone on the same Wi-Fi can't sit between the phones. Nothing that the phones send can be used to work out the code.
@@ -84,6 +97,13 @@ The sending phone opens a port and shows a code that holds its local address, th
 - After 5 wrong codes, the code stops working at once. The chance of guessing it by then is about 1 in 13 million.
 - The history of transfers stays on the phone and isn't part of Android's backups. The [privacy policy](PRIVACY.md) lists everything the app uses.
 - Received files can only end up in `Downloads/Handily`, whatever name the other phone gives them.
+
+With a browser:
+
+- The page uses plain HTTP, because browsers warn about every certificate that no authority has signed, and none signs one for a local address. Anyone who can listen in on the network can read the files.
+- To connect, a device needs the 128-bit key in the QR code, or the 6-digit code. Then someone has to tap Allow on the phone, where they can compare a number with the one on the other device.
+- Devices can join for 10 minutes. After 5 wrong codes, no more can. Those that have joined can go on until you disconnect them or leave the screen.
+- The server only answers devices on the local network, and not under any domain name, so that other websites can't get at it.
 
 ## Good to know when you change things
 

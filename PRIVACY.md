@@ -6,16 +6,17 @@ This policy is about the Android app Handily: File Share. Its developer is [bila
 
 ## What the app uses, and why
 
-- **The files you choose to send.** They go straight from your phone to the phones that use your code, over your Wi-Fi or hotspot. The connection is encrypted. Before anything is sent, both phones prove that they know the code. Handily only reads files that you pick, or that you share to it from another app.
+- **The files you choose to send.** They go straight from your phone to the phones that use your code, over your Wi-Fi or hotspot. The connection is encrypted. Before anything is sent, both phones prove that they know the code. If you use the page for an iPhone or computer instead (from version 1.3 on), the files go straight to that browser, and the connection is **not encrypted**. Someone who can listen in on the same network could read them, so use it at home or on your own hotspot and not on public Wi-Fi. Handily only reads files that you pick, or that you share to it from another app.
 - **Your phone's name.** The other phone in a transfer sees it, so that people know who they are sending to or receiving from.
 - **The camera.** It is only used to scan the code on the other phone. Handily doesn't save or send pictures from the camera. You can type the code instead.
+- **What kind of device a browser is on**, such as iPhone. Handily shows it when that device asks to connect, and in the history.
 - **Your phone's address on the local network.** It is part of the code, because the other phone needs it to connect.
 - **Storage, on Android 9 and older.** Handily asks for it the first time you save files you received.
 - **Notifications, on Android 13 and newer.** Handily asks for them before the first transfer. They only show that a transfer is running. Transfers work without them too.
 
 ## Who else gets this information
 
-Only the phones that use the code you show them. Anyone who sees the code can receive your files while it works, so only show it to people who may have them. Handily gives nothing to the developer, advertisers or other companies.
+Only the phones that use the code you show them, and the browsers that you allow. Anyone who sees the code can receive your files while it works, so only show it to people who may have them. Handily gives nothing to the developer, advertisers or other companies.
 
 ## What stays on your phone, and how to delete it
 
