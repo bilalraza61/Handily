@@ -542,12 +542,9 @@ describe('sharing with a browser', () => {
     await press('Send');
     await press('Photos and videos');
     await screen.findByText('2 files, 4 MB');
-    await press('Show code');
-    await screen.findByLabelText('QR code for the other phone');
     await press('Send to an iPhone or computer');
     expect(await screen.findByLabelText('QR code for the other device')).toBeOnTheScreen();
     expect(mockNative.startBrowserShare).toHaveBeenCalledWith(photos.map(({ uri }) => uri), true);
-    expect(mockNative.stopOffer).toHaveBeenCalled();
     expect(screen.getByText('http://192.168.1.23:8080')).toBeOnTheScreen();
     expect(screen.getByText('123 456')).toBeOnTheScreen();
 

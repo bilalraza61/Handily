@@ -116,7 +116,6 @@ export default function Offer() {
 type CodeProps = { address: Address | null; files: LocalFile[]; looking?: Receiver; stopped?: Receiver };
 
 function Code({ address, files, looking, stopped }: CodeProps) {
-  const router = useRouter();
   const { bottom } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   // On the smallest phones, the code to type still has to fit below.
@@ -161,14 +160,6 @@ function Code({ address, files, looking, stopped }: CodeProps) {
           {formatFiles(files)}
         </AppText>
         <AppText color={filled.muted}>The code works for 10 minutes. Both phones need to be on the same Wi-Fi.</AppText>
-        {!looking && !stopped && (
-          <Button
-            label="Send to an iPhone or computer"
-            kind="quiet"
-            palette={filled}
-            onPress={() => router.replace('/browser')}
-          />
-        )}
       </ScrollView>
     </View>
   );
