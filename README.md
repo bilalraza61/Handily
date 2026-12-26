@@ -4,9 +4,9 @@ Hand files to the phone next to you. Pick them, show a code, and the other phone
 
 ## Download
 
-**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.3.0/Handily.apk)** (26 MB, for Android 7.0 or newer)
+**[Download Handily.apk](https://github.com/bilalraza61/Handily/releases/download/v1.3.1/Handily.apk)** (26 MB, for Android 7.0 or newer)
 
-Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.3.0) has every step and says what has been tested so far.
+Tap the link on your phone, then open the downloaded file to install it. If Android doesn't allow it, tap Settings and allow your browser to install apps. The [release page](https://github.com/bilalraza61/Handily/releases/tag/v1.3.1) has every step and says what has been tested so far.
 
 <p>
   <img src="docs/home.png" width="200" alt="Home screen with one half to receive and one to send" />
