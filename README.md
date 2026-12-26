@@ -10,7 +10,8 @@ Tap the link on your phone, then open the downloaded file to install it. If Andr
 
 <p>
   <img src="docs/home.png" width="200" alt="Home screen with one half to receive and one to send" />
-  <img src="docs/code.png" width="200" alt="QR code and typed code on the sending phone" />
+  <img src="docs/pick.png" width="200" alt="Three picked files and the button Show code" />
+  <img src="docs/code.png" width="200" alt="QR code and typed code on the sending phone, with a button for iPhones and computers below" />
   <img src="docs/receiving.png" width="200" alt="The screen of the receiving phone filling up" />
   <img src="docs/saved.png" width="200" alt="List of saved files" />
   <img src="docs/history.png" width="200" alt="History with a transfer that stopped at 69% and a button to continue it" />
