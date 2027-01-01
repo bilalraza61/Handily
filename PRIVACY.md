@@ -1,8 +1,8 @@
-# Handily: File Share privacy policy
+# Handily: Wi-Fi File Transfer privacy policy
 
-In effect since 26 December 2026.
+In effect since 1 January 2027.
 
-This policy is about the Android app Handily: File Share. Its developer is [bilalraza61 on GitHub](https://github.com/bilalraza61), who doesn't receive any information from the app. Handily has no accounts, no ads, no analytics and no servers.
+This policy is about the Android app Handily: Wi-Fi File Transfer. Its developer is Apptech4d ([bilalraza61 on GitHub](https://github.com/bilalraza61)), who doesn't receive any information from the app. Handily has no accounts, no ads, no analytics and no servers.
 
 ## What the app uses, and why
 
