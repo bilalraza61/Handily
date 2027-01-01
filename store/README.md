@@ -6,7 +6,7 @@ Everything to copy into [Play Console](https://play.google.com/console) for Hand
 
 **App name** (30 characters at most)
 
-> Handily: File Share
+> Handily: File Share & Transfer
 
 **Short description** (80 characters at most)
 
@@ -42,7 +42,7 @@ Everything to copy into [Play Console](https://play.google.com/console) for Hand
 
 - App icon: `icon.png`
 - Feature graphic: `feature-graphic.png`
-- Phone screenshots: `screenshot-1.png` to `screenshot-7.png`
+- Phone screenshots: `screenshot-1.png` to `screenshot-8.png`, in that order
 
 **Category:** Tools
 
